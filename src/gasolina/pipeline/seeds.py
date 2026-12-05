@@ -1,14 +1,12 @@
 """
-Seed readers and static JSON generator for serverless hosting (GitHub Pages).
+Seed readers, bounding-box indexer, and static JSON generator for GitHub Pages.
 
-Replaces the legacy SQLAlchemy seeder by joining `ubicaciones_gasolineras.parquet`
-(11,023 station coordinates) with live CRE/CNE price records in memory and writing
-lightweight static JSON payloads per municipality.
+Joins `ubicaciones_gasolineras.parquet` station coordinates with live CRE/CNE
+price records in memory and emits URL-safe slug-partitioned static JSON files.
 """
 from __future__ import annotations
 
 import json
-import math
 from pathlib import Path
 from typing import Any
 
@@ -23,14 +21,15 @@ from gasolina.config.paths import (
 from gasolina.scraping.cre_gasolina import (
     _build_catalogo_js,
     construir_respuesta_gasolina,
+    es_coordenada_valida_mx,
+    slugify,
     transform_gas_prices,
 )
 
 
-def _clean_coord(val: Any) -> float | None:
-    if val is None or (isinstance(val, float) and math.isnan(val)):
-        return None
-    return float(val)
+def ruta_json_municipio(output_dir: Path, estado: str, municipio: str) -> Path:
+    """Deterministic ASCII-slugged path: `<output_dir>/gasolina/<slug_estado>/<slug_mun>.json`."""
+    return output_dir / "gasolina" / slugify(estado) / f"{slugify(municipio)}.json"
 
 
 def cargar_catalogo_municipios(
@@ -64,9 +63,9 @@ def cargar_ubicaciones_gasolineras(
     estado: str | None = None,
     municipio: str | None = None,
     parquet_path: Path = UBICACIONES_GASOLINERAS_PARQUET_PATH,
-) -> dict[str, dict[str, float | None]]:
+) -> dict[str, dict[str, float]]:
     """
-    Loads station coordinates keyed by CRE permit (`numero`) from Parquet.
+    Loads validated Mexico station coordinates keyed by CRE permit (`numero`) from Parquet.
     Optionally filters by `(estado, municipio)` using Arrow pushdown predicates.
     """
     tabla = pq.read_table(
@@ -78,23 +77,55 @@ def cargar_ubicaciones_gasolineras(
     if municipio:
         tabla = tabla.filter(pc.equal(tabla["municipio"], municipio.strip().lower()))
 
-    return {
-        row["numero"]: {
-            "latitud": _clean_coord(row.get("latitud")),
-            "longitud": _clean_coord(row.get("longitud")),
-        }
-        for row in tabla.to_pylist()
-    }
+    resultado: dict[str, dict[str, float]] = {}
+    for row in tabla.to_pylist():
+        lat = row.get("latitud")
+        lng = row.get("longitud")
+        if es_coordenada_valida_mx(lat, lng):
+            resultado[str(row["numero"]).strip()] = {
+                "latitud": float(lat),
+                "longitud": float(lng),
+            }
+    return resultado
+
+
+def cargar_ubicaciones_agrupadas(
+    parquet_path: Path = UBICACIONES_GASOLINERAS_PARQUET_PATH,
+) -> tuple[dict[str, dict[str, float]], set[tuple[str, str]]]:
+    """
+    Loads the entire Parquet seed once for fast national builds.
+    Returns `(permit_coords_map, seeded_municipality_pairs)`.
+    """
+    tabla = pq.read_table(
+        parquet_path,
+        columns=["numero", "estado", "municipio", "latitud", "longitud"],
+    )
+    coords_por_permiso: dict[str, dict[str, float]] = {}
+    pares: set[tuple[str, str]] = set()
+    for row in tabla.to_pylist():
+        lat = row.get("latitud")
+        lng = row.get("longitud")
+        est = str(row["estado"]).strip().lower()
+        mun = str(row["municipio"]).strip().lower()
+        pares.add((est, mun))
+        if es_coordenada_valida_mx(lat, lng):
+            coords_por_permiso[str(row["numero"]).strip()] = {
+                "latitud": float(lat),
+                "longitud": float(lng),
+            }
+    return coords_por_permiso, pares
 
 
 def fusionar_precios_y_ubicaciones(
     precios: list[dict[str, Any]],
-    ubicaciones: dict[str, dict[str, float | None]],
+    ubicaciones: dict[str, dict[str, float]],
 ) -> list[dict[str, Any]]:
-    """Attaches `latitud` and `longitud` from seed coordinates onto CRE price records."""
+    """Attaches validated `latitud` and `longitud` onto CRE price records."""
     fusionados: list[dict[str, Any]] = []
     for p in precios:
-        coords = ubicaciones.get(p["numero"], {})
+        coords = ubicaciones.get(p["numero"])
+        lat = coords["latitud"] if coords else None
+        lng = coords["longitud"] if coords else None
         fusionados.append({
             "numero": p["numero"],
             "nombre": p.get("nombre"),
@@ -102,8 +133,8 @@ def fusionar_precios_y_ubicaciones(
             "magna": p.get("magna"),
             "premium": p.get("premium"),
             "diesel": p.get("diesel"),
-            "latitud": coords.get("latitud"),
-            "longitud": coords.get("longitud"),
+            "latitud": lat,
+            "longitud": lng,
             "fecha_extraccion": p.get("fecha_extraccion"),
         })
     return fusionados
@@ -123,6 +154,51 @@ def exportar_catalogo_estatico(
     return destino
 
 
+def exportar_municipios_bbox(
+    output_dir: Path = PUBLIC_DATA,
+    parquet_path: Path = UBICACIONES_GASOLINERAS_PARQUET_PATH,
+) -> Path:
+    """
+    Exports `municipios_bbox.json` containing compact per-municipality bounding boxes
+    and centroids so the PWA can auto-select a user's municipality from GPS offline.
+
+    Schema: `{"municipios": [[estado, municipio, minLat, minLng, maxLat, maxLng, cLat, cLng], ...]}`
+    """
+    tabla = pq.read_table(
+        parquet_path,
+        columns=["estado", "municipio", "latitud", "longitud"],
+    )
+    grupos: dict[tuple[str, str], list[tuple[float, float]]] = {}
+    for row in tabla.to_pylist():
+        lat = row.get("latitud")
+        lng = row.get("longitud")
+        if not es_coordenada_valida_mx(lat, lng):
+            continue
+        clave = (str(row["estado"]).strip().lower(), str(row["municipio"]).strip().lower())
+        grupos.setdefault(clave, []).append((float(lat), float(lng)))
+
+    items: list[list[Any]] = []
+    for (est, mun), pts in sorted(grupos.items()):
+        lats = [p[0] for p in pts]
+        lngs = [p[1] for p in pts]
+        items.append([
+            est,
+            mun,
+            round(min(lats), 4),
+            round(min(lngs), 4),
+            round(max(lats), 4),
+            round(max(lngs), 4),
+            round(sum(lats) / len(lats), 4),
+            round(sum(lngs) / len(lngs), 4),
+        ])
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    destino = output_dir / "municipios_bbox.json"
+    with open(destino, "w", encoding="utf-8") as f:
+        json.dump({"municipios": items}, f, ensure_ascii=False, separators=(",", ":"))
+    return destino
+
+
 def exportar_municipio_estatico(
     estado: str,
     municipio: str,
@@ -130,7 +206,7 @@ def exportar_municipio_estatico(
     catalogo_path: Path = CATALOGO_MUNICIPIOS_PATH,
     parquet_path: Path = UBICACIONES_GASOLINERAS_PARQUET_PATH,
 ) -> Path:
-    """Fetches CRE prices for a municipality, joins coordinates, and writes static JSON."""
+    """Fetches CRE prices for a single municipality, joins coordinates, and writes static JSON."""
     ids = obtener_ids_municipio(estado, municipio, catalogo_path=catalogo_path)
     if ids is None:
         raise ValueError(f"Unknown state/municipality combination: {estado}/{municipio}")
@@ -143,7 +219,7 @@ def exportar_municipio_estatico(
     fusionados = fusionar_precios_y_ubicaciones(precios, ubicaciones)
     payload = construir_respuesta_gasolina(fusionados, estado, municipio, fuente="static")
 
-    destino = output_dir / "gasolina" / estado.strip().lower() / f"{municipio.strip().lower()}.json"
+    destino = ruta_json_municipio(output_dir, estado, municipio)
     destino.parent.mkdir(parents=True, exist_ok=True)
     with open(destino, "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False, separators=(",", ":"))
