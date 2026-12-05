@@ -1,0 +1,66 @@
+name: Refresh Unmapped Station Coordinates
+
+on:
+  schedule:
+    # Monthly on the 1st at 14:00 UTC
+    - cron: "0 14 1 * *"
+  workflow_dispatch:
+    inputs:
+      max_municipios:
+        description: "Maximum municipalities to scan in one maintenance run"
+        required: false
+        default: "40"
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  refresh-seeds:
+    name: Geocode New CRE Permits & Open PR
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv & Python 3.12
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Restore latest static JSON data
+        uses: actions/cache/restore@v4
+        with:
+          path: datos/public
+          key: gasolina-static-data-lookup
+          restore-keys: |
+            gasolina-static-data-
+
+      - name: Install Python dependencies
+        run: uv sync
+
+      - name: Populate static JSON if cache was empty
+        shell: bash
+        run: |
+          if [ ! -d "datos/public/gasolina" ]; then
+            uv run python -m gasolina.pipeline.build --all --workers 8 --output datos/public
+          fi
+
+      - name: Scrape & geocode unmapped CRE permits
+        env:
+          MAX_MUNS: ${{ inputs.max_municipios || '40' }}
+        run: uv run python -m gasolina.pipeline.refresh_coords --data-dir datos/public --max-municipios "$MAX_MUNS"
+
+      - name: Verify seed integrity & Mexico bounding-box suite
+        run: uv run pytest tests/ -q
+
+      - name: Open Pull Request if Parquet seed changed
+        uses: peter-evans/create-pull-request@v7
+        with:
+          commit-message: "chore(seeds): geocode newly issued CRE station permits"
+          branch: "chore/refresh-station-coordinates"
+          delete-branch: true
+          title: "chore(seeds): refresh coordinates for new CRE permits"
+          body: |
+            Automated maintenance run of `gasolina.pipeline.refresh_coords`.
+            - Verified all coordinates lie strictly within Mexico's geographic bounds (`pytest tests/`).

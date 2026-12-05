@@ -1,0 +1,22 @@
+# Byte-compiled / caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Environments
+.venv/
+.env
+
+# Generated static JSON output (local runs) & logs
+datos/public/
+app/public/data/
+logs/
+
+# Frontend build & dependencies
+app/node_modules/
+app/dist/
