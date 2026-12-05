@@ -1,5 +1,6 @@
 """Unit tests for CNE price ETL, Official XML parsing, outlier guards, and BS4 scraping."""
 from types import SimpleNamespace
+
 import pytest
 
 from gasolina.scraping import cre_gasolina

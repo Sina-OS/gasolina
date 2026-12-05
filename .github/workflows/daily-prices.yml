@@ -37,6 +37,7 @@ jobs:
         with:
           python-version: "3.12"
           enable-cache: true
+          cache-dependency-glob: "pyproject.toml"
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4

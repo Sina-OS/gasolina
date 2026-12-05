@@ -19,7 +19,7 @@ import threading
 import time
 import unicodedata
 import xml.etree.ElementTree as ET
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import pandas as pd
 import requests
@@ -95,7 +95,7 @@ def es_coordenada_valida_mx(lat: Any, lng: Any) -> bool:
     return (LAT_MIN_MX <= la <= LAT_MAX_MX) and (LNG_MIN_MX <= lo <= LNG_MAX_MX)
 
 
-def limpiar_precio_mxn(val: Any) -> Optional[float]:
+def limpiar_precio_mxn(val: Any) -> float | None:
     """Validates and rounds a fuel price, returning None for NaN or implausible outliers."""
     if val is None or pd.isna(val):
         return None
@@ -155,14 +155,14 @@ def _get_http_session(
     return session
 
 
-def parse_official_places_xml(xml_bytes: bytes) -> Dict[str, Dict[str, float]]:
+def parse_official_places_xml(xml_bytes: bytes) -> dict[str, dict[str, float]]:
     """
     Parses the official CRE/CNE `places` XML payload (`Acuerdo A/041/2018`),
     extracting `{ permit_numero: {"latitud": lat, "longitud": lng} }` for all
     entries with valid Mexico coordinates.
     """
     root = ET.fromstring(xml_bytes)
-    resultado: Dict[str, Dict[str, float]] = {}
+    resultado: dict[str, dict[str, float]] = {}
 
     for place in root.findall("place"):
         permiso = normalizar_permiso(place.findtext("cre_id"))
@@ -194,7 +194,7 @@ def fetch_official_places_coords(
     url: str = cne_places_xml_url,
     timeout: float = 30.0,
     session: requests.Session | None = None,
-) -> Dict[str, Dict[str, float]]:
+) -> dict[str, dict[str, float]]:
     """
     Downloads and parses the official government station registry XML (~15,000 permits).
     """
@@ -206,11 +206,11 @@ def fetch_official_places_coords(
     return coords
 
 
-def _build_catalogo_js(mun_dict: Dict[str, Any]) -> Dict[str, List[str]]:
+def _build_catalogo_js(mun_dict: dict[str, Any]) -> dict[str, list[str]]:
     """Builds `{ estado: [municipio, ...] }` lookup dictionary with normalized lowercase keys."""
     return {
         estado.strip().lower(): sorted(
-            m.strip().lower() for m in info.get("municipios", {}).keys()
+            m.strip().lower() for m in info.get("municipios", {})
         )
         for estado, info in mun_dict.items()
     }
@@ -221,13 +221,13 @@ def extract_gas_prices(
     municipio_id: str,
     timeout: float = 15.0,
     session: requests.Session | None = None,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Queries the official CNE/CRE REST endpoint for `(entidad_id, municipio_id)`."""
-    params: Dict[str, Any] = {
+    params: dict[str, Any] = {
         "entidadId": f"{int(entidad_id):02d}",
         "municipioId": str(municipio_id).strip(),
     }
-    headers: Dict[str, str] = {
+    headers: dict[str, str] = {
         "User-Agent": HEADERS["User-Agent"],
         "Accept": "application/json",
         "Referer": cne_refer,
@@ -237,7 +237,7 @@ def extract_gas_prices(
     response.raise_for_status()
     data = response.json()
     if not isinstance(data, dict):
-        raise ValueError(f"Unexpected CNE payload type: {type(data).__name__}")
+        raise TypeError(f"Unexpected CNE payload type: {type(data).__name__}")
     return data
 
 
@@ -246,8 +246,8 @@ def transform_gas_prices(
     municipio: str,
     entidad_id: int,
     municipio_id: str,
-    raw_data: Dict[str, Any] | None = None,
-) -> List[Dict[str, Any]]:
+    raw_data: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
     """
     Extracts and normalizes Magna, Premium, and Diesel prices per unique permit (`numero`).
     `raw_data` may be injected directly in unit tests to bypass network I/O.
@@ -303,7 +303,7 @@ def transform_gas_prices(
     estado_norm = _limpiar_texto(estado).lower()
     mun_norm = _limpiar_texto(municipio).lower()
 
-    registros: List[Dict[str, Any]] = []
+    registros: list[dict[str, Any]] = []
     for _, row in merged.iterrows():
         magna = limpiar_precio_mxn(row.get("Magna"))
         premium = limpiar_precio_mxn(row.get("Premium"))
@@ -325,7 +325,7 @@ def transform_gas_prices(
     return registros
 
 
-def _get_station_links(estado: str, municipio: str) -> List[str]:
+def _get_station_links(estado: str, municipio: str) -> list[str]:
     """Extracts detail page URLs for all gas stations in a municipality (secondary fallback)."""
     url = f"{gasolineras_ubi}/{slugify(estado)}/{slugify(municipio)}/"
     http = _get_http_session()
@@ -342,7 +342,7 @@ def _get_station_links(estado: str, municipio: str) -> List[str]:
 
     soup = BeautifulSoup(response.text, "html.parser")
     seen: set[str] = set()
-    links: List[str] = []
+    links: list[str] = []
     for a in soup.find_all("a", href=True):
         if isinstance(a, Tag) and (href := a.get("href")) and "/estacion/" in str(href):
             href_str = str(href)
@@ -353,7 +353,7 @@ def _get_station_links(estado: str, municipio: str) -> List[str]:
     return links
 
 
-def _scrape_station(url: str) -> Optional[Dict[str, Any]]:
+def _scrape_station(url: str) -> dict[str, Any] | None:
     """Extracts permit number and validated Mexico coordinates from a station page."""
     http = _get_http_session()
     try:
@@ -365,7 +365,7 @@ def _scrape_station(url: str) -> Optional[Dict[str, Any]]:
 
     soup = BeautifulSoup(response.text, "html.parser")
 
-    permiso: Optional[str] = None
+    permiso: str | None = None
     for li in soup.find_all("li"):
         if not isinstance(li, Tag):
             continue
@@ -376,8 +376,8 @@ def _scrape_station(url: str) -> Optional[Dict[str, Any]]:
             permiso = normalizar_permiso(li.get_text(strip=True).replace("Permiso:", ""))
             break
 
-    lat: Optional[float] = None
-    lng: Optional[float] = None
+    lat: float | None = None
+    lng: float | None = None
     for script in soup.find_all("script"):
         if not isinstance(script, Tag) or not script.string or "setView" not in script.string:
             continue
@@ -409,13 +409,13 @@ def scrape_municipio(
     estado: str,
     municipio: str,
     delay: float = 1.0,
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """Scrapes validated coordinates for stations in `(estado, municipio)` (secondary fallback)."""
     links = _get_station_links(estado, municipio)
     if not links:
         return []
 
-    resultados: List[Dict[str, Any]] = []
+    resultados: list[dict[str, Any]] = []
     for link in links:
         data = _scrape_station(link)
         if data:
@@ -437,7 +437,7 @@ def geocode_address_nominatim(
     municipio: str,
     estado: str,
     timeout: float = 10.0,
-) -> Optional[tuple[float, float]]:
+) -> tuple[float, float] | None:
     """
     Tertiary OpenStreetMap Nominatim fallback geocoder for brand-new permits
     whose `<location>` is still blank in the government XML.
@@ -476,7 +476,7 @@ def construir_respuesta_gasolina(
     municipio: str,
     fuente: str = "static",
     fecha_override: str | None = None,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Formats station records into the standard JSON contract consumed by the PWA."""
     fecha_datos = fecha_override or next(
         (r.get("fecha_extraccion") for r in registros if r.get("fecha_extraccion") is not None),

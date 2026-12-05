@@ -16,8 +16,8 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-from pathlib import Path
 import time
+from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
@@ -92,7 +92,8 @@ def refrescar_coordenadas_faltantes(
         for archivo in sorted(raiz.rglob("*.json")):
             try:
                 payload = json.loads(archivo.read_text(encoding="utf-8"))
-            except Exception:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
+                log.debug("Skipping unreadable JSON %s: %s", archivo, exc)
                 continue
             est = str(payload.get("estado") or "").strip().lower()
             mun = str(payload.get("municipio") or "").strip().lower()
@@ -118,7 +119,7 @@ def refrescar_coordenadas_faltantes(
             )
 
     etiquetas_limpiadas = 0
-    for (_, _), pts in por_mun.items():
+    for pts in por_mun.values():
         coherentes = filtrar_puntos_coherentes_municipio(pts)
         for num, _, _ in pts:
             if num not in coherentes:

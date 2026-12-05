@@ -13,14 +13,15 @@ Standardized daily ETL flow:
 from __future__ import annotations
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import dataclass
-from datetime import datetime, timezone
 import json
 import logging
-from pathlib import Path
 import time
-from typing import Any, Callable
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
 
 from gasolina.config.paths import (
     CATALOGO_MUNICIPIOS_PATH,
@@ -73,7 +74,7 @@ def _es_fecha_vencida(fecha_iso: str | None, ahora: datetime | None = None) -> b
     except ValueError:
         return True
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
+        dt = dt.replace(tzinfo=UTC)
     ref = ahora or get_mexico_now()
     return (ref - to_mexico_tz(dt)).total_seconds() >= STALE_THRESHOLD_SECONDS
 
@@ -86,17 +87,19 @@ def _preservar_json_previo(destino: Path, ahora: datetime) -> tuple[bool, int, i
     if not destino.is_file():
         return False, 0, 0
     try:
-        with open(destino, "r", encoding="utf-8") as f:
+        with open(destino, encoding="utf-8") as f:
             previo = json.load(f)
         datos = previo.get("datos") or []
         if not datos:
             return False, 0, 0
 
-        if _es_fecha_vencida(previo.get("fecha_datos"), ahora=ahora):
-            if previo.get("fuente") != "cache_vencido":
-                previo["fuente"] = "cache_vencido"
-                with open(destino, "w", encoding="utf-8") as f:
-                    json.dump(previo, f, ensure_ascii=False, separators=(",", ":"))
+        if (
+            _es_fecha_vencida(previo.get("fecha_datos"), ahora=ahora)
+            and previo.get("fuente") != "cache_vencido"
+        ):
+            previo["fuente"] = "cache_vencido"
+            with open(destino, "w", encoding="utf-8") as f:
+                json.dump(previo, f, ensure_ascii=False, separators=(",", ":"))
 
         sin_coords = sum(
             1 for d in datos if d.get("latitud") is None or d.get("longitud") is None
@@ -156,7 +159,7 @@ def _escanear_activos_en_disco(output_dir: Path) -> tuple[dict[str, list[str]], 
 
     for archivo in raiz.rglob("*.json"):
         try:
-            with open(archivo, "r", encoding="utf-8") as f:
+            with open(archivo, encoding="utf-8") as f:
                 data = json.load(f)
             datos = data.get("datos") or []
             est = str(data.get("estado") or "").strip().lower()
@@ -167,7 +170,8 @@ def _escanear_activos_en_disco(output_dir: Path) -> tuple[dict[str, list[str]], 
                 sin_coords += sum(
                     1 for d in datos if d.get("latitud") is None or d.get("longitud") is None
                 )
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            log.debug("Skipping unreadable JSON %s: %s", archivo, exc)
             continue
 
     ordenados = {est: sorted(muns) for est, muns in sorted(activos.items())}
@@ -282,13 +286,11 @@ def ejecutar_build(
 
     resultados: list[ResultadoMunicipio] = []
     if workers == 1 or len(tareas) == 1:
-        for t in tareas:
-            resultados.append(_procesar(t))
+        resultados.extend(_procesar(t) for t in tareas)
     else:
         with ThreadPoolExecutor(max_workers=workers) as pool:
             futuros = {pool.submit(_procesar, t): t for t in tareas}
-            for fut in as_completed(futuros):
-                resultados.append(fut.result())
+            resultados.extend(fut.result() for fut in as_completed(futuros))
 
     # Export bbox index AFTER generating municipality JSONs so newly covered municipalities are indexed
     exportar_municipios_bbox(output_dir=output_dir, parquet_path=parquet_path)

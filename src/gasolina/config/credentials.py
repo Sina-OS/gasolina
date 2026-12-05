@@ -1,5 +1,6 @@
 """Environment variables and HTTP headers for CNE/CRE fuel extraction."""
 import os
+
 from dotenv import load_dotenv
 
 load_dotenv()

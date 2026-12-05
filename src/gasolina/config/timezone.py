@@ -2,7 +2,7 @@
 Timezone utilities for Gasolina.
 All datetime operations use America/Mexico_City timezone.
 """
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
 MEXICO_TZ = ZoneInfo("America/Mexico_City")
@@ -25,7 +25,7 @@ def to_mexico_tz(dt: datetime) -> datetime:
     If datetime is naive, assumes UTC and converts.
     """
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
+        dt = dt.replace(tzinfo=UTC)
     return dt.astimezone(MEXICO_TZ)
 
 

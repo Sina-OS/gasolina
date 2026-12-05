@@ -90,7 +90,7 @@ def cargar_catalogo_municipios(
     catalogo_path: Path = CATALOGO_MUNICIPIOS_PATH,
 ) -> dict[str, Any]:
     """Loads the raw state/municipality CNE ID catalog from `catalogo_municipios.json`."""
-    with open(catalogo_path, "r", encoding="utf-8") as f:
+    with open(catalogo_path, encoding="utf-8") as f:
         return json.load(f)
 
 
@@ -273,7 +273,8 @@ def exportar_municipios_bbox(
                     lng = d.get("longitud")
                     if num and es_coordenada_valida_mx(lat, lng):
                         grupos_raw.setdefault((est, mun), {})[num] = (float(lat), float(lng))
-            except Exception:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
+                log.debug("Skipping unreadable JSON %s: %s", archivo, exc)
                 continue
 
     items: list[list[Any]] = []

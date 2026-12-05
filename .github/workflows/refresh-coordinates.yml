@@ -27,6 +27,7 @@ jobs:
         with:
           python-version: "3.12"
           enable-cache: true
+          cache-dependency-glob: "pyproject.toml"
 
       - name: Restore latest static JSON data
         uses: actions/cache/restore@v4

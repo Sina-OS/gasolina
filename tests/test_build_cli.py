@@ -1,6 +1,6 @@
 """Unit tests for Phase 1 batch builder CLI, meta.json, bbox enrichment, and stale fallback."""
-from datetime import datetime, timedelta, timezone
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pyarrow as pa
@@ -65,7 +65,7 @@ def test_build_matches_untagged_official_xml_permits_and_preserves_stale(tmp_pat
 
     cajeme_file = ruta_json_municipio(out_dir, "sonora", "cajeme")
     cajeme_file.parent.mkdir(parents=True, exist_ok=True)
-    hace_dos_dias = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
+    hace_dos_dias = (datetime.now(UTC) - timedelta(days=2)).isoformat()
     cajeme_file.write_text(
         json.dumps({
             "status": "ok",
@@ -103,7 +103,7 @@ def test_build_matches_untagged_official_xml_permits_and_preserves_stale(tmp_pat
                     "magna": 23.99,
                     "premium": 25.49,
                     "diesel": None,
-                    "fecha_extraccion": datetime.now(timezone.utc).isoformat(),
+                    "fecha_extraccion": datetime.now(UTC).isoformat(),
                 }
             ]
         if municipio == "navojoa":
@@ -117,7 +117,7 @@ def test_build_matches_untagged_official_xml_permits_and_preserves_stale(tmp_pat
                     "magna": 24.10,
                     "premium": None,
                     "diesel": None,
-                    "fecha_extraccion": datetime.now(timezone.utc).isoformat(),
+                    "fecha_extraccion": datetime.now(UTC).isoformat(),
                 }
             ]
         if municipio == "cajeme":
