@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: ["main", "feat/**", "fix/**", "chore/**", "ci/**"]
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+jobs:
+  pipeline-tests:
+    name: Python Pipeline & Seed Suite
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv & Python 3.12
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Sync dependencies
+        run: uv sync
+
+      - name: Lint with Ruff
+        run: uv run ruff check src/ tests/
+
+      - name: Run pytest suite
+        run: uv run pytest tests/ -v
+
+  pwa-build:
+    name: Preact PWA Lint, Build & Bundle Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm --prefix app ci
+
+      - name: TypeScript typecheck
+        run: npm --prefix app run lint
+
+      - name: Build production PWA (/gasolina/)
+        env:
+          GITHUB_PAGES: "true"
+        run: npm --prefix app run build
+
+      - name: Enforce < 60 KB gzipped app bundle budget
+        shell: bash
+        run: |
+          MAIN_JS=$(ls app/dist/assets/index-*.js | head -n 1)
+          GZIP_BYTES=$(gzip -c "$MAIN_JS" | wc -c)
+          GZIP_KB=$((GZIP_BYTES / 1024))
+          echo "Main Preact bundle ($MAIN_JS): ${GZIP_BYTES} bytes (${GZIP_KB} KB) gzipped"
+          if [ "$GZIP_BYTES" -gt 61440 ]; then
+            echo "::error::Main app bundle exceeded 60 KB gzipped budget (${GZIP_KB} KB)."
+            exit 1
+          fi

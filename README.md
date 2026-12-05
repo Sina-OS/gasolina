@@ -37,26 +37,24 @@ _Free, open-source, 100% serverless Progressive Web App for real-time fuel price
 
 **Gasolina** is one of the flagship open-source products under **[Sina-OS](https://github.com/Sina-OS)** — an organization dedicated to building practical, open-source software for everyday citizens and communities.
 
-Originally conceived inside the monolithic `sina` repository, **Gasolina** now lives in its own focused repository with a strict **100% serverless architecture**:
+Split from the original `sina` monolith into a dedicated repository, **Gasolina** runs on a **100% serverless architecture**:
 
-- **Zero active backend or database costs:** Scheduled **GitHub Actions** jobs fetch daily official **Magna**, **Premium**, and **Diesel** prices from Mexico's **CNE / CRE** endpoints, join them against **11,023 pre-geocoded gas stations** stored in compressed Apache Parquet seeds, and publish lightweight static `.json` files to **GitHub Pages**.
-- **Installable Mobile-First PWA:** Drivers and families can install **Gasolina** directly from Safari (iOS) or Chrome (Android) onto their home screen, inspect color-coded price markers on an interactive **Leaflet** map, calculate fill-up savings, and locate nearby stations via Haversine distance.
+- **Zero active backend or database costs:** Scheduled **GitHub Actions** jobs fetch daily official **Magna**, **Premium**, and **Diesel** prices from Mexico's **CNE / CRE** endpoints, join them against **11,022 verified gas station coordinates** stored in compressed Apache Parquet seeds, and publish lightweight static `.json` files to **GitHub Pages**.
+- **Ultra-Light Installable PWA (~19 KB gzipped):** Built with **Preact**, **Tailwind CSS v4**, and native **Leaflet.js**, drivers can install **Gasolina** directly from Safari (iOS) or Chrome (Android) onto their home screen, auto-detect their municipality with one GPS tap, inspect color-coded price markers, calculate fill-up savings, and browse cached municipalities offline.
 
-> Full architectural goals, data contracts, and the phased engineering roadmap live in **[SPEC.md](SPEC.md)**.
+> Full architectural details, data contracts, legacy bug fixes, and production criteria live in **[SPEC.md](SPEC.md)**.
 
 ---
 
-## Current Status (`transition-to-Sina`)
+## Project Status
 
-| Component | Status | Notes |
+| Area | Status | Details |
 | :--- | :--- | :--- |
-| **CRE / CNE Price Extractor** (`src/gasolina/scraping/`) | Extracted | Fetches & pivots Magna, Premium, and Diesel prices per permit (`numero`). |
-| **Station Coordinate Scraper** (`src/gasolina/scraping/`) | Extracted | BeautifulSoup scraper for station permits & coordinates when refreshing seeds. |
-| **National Seed Datasets** (`datos/seeds/`) | Extracted | `catalogo_municipios.json` (32 states, 2,476 municipalities) + `ubicaciones_gasolineras.parquet` (11,023 stations). |
-| **Static JSON Merger** (`src/gasolina/pipeline/seeds.py`) | Ready | Joins live CRE prices with Parquet coordinates and exports static JSON payloads. |
-| **3-Panel Interactive Map UI** (`app/`) | Extracted | Modular TSX + Tailwind v4 + Leaflet map, Top-10 ranking, fuel calculator, nearby stations, and dark mode. |
-| **Preact Swap + PWA Service Worker** | Planned | Phase 2 & Phase 3 in [SPEC.md](SPEC.md). |
-| **GitHub Actions Cron + GitHub Pages Deploy** | Planned | Phase 4 in [SPEC.md](SPEC.md). |
+| **Static Batch Pipeline CLI** (`gasolina.pipeline.build`) | Ready | Bounded-concurrency CNE fetcher, retry/backoff, outlier & Mexico bounds validation, stale fallback, `meta.json` & `municipios_bbox.json`. |
+| **Coordinate Maintenance CLI** (`gasolina.pipeline.refresh_coords`) | Ready | Scrapes new CRE permits + polite Nominatim geocoding fallback into `ubicaciones_gasolineras.parquet`. |
+| **Pure Preact + Native Leaflet UI** (`app/`) | Ready | **~19.1 KB gzipped** main bundle + lazy-loaded `Leaflet` chunk; zero React / router / query library overhead. |
+| **Installable Offline PWA** (`vite-plugin-pwa`) | Ready | `manifest.webmanifest`, maskable + Apple icons, Workbox `StaleWhileRevalidate` JSON caching, offline banner, and 1-tap GPS municipality detection. |
+| **GitHub Actions CI/CD & Cron** (`.github/workflows/`) | Ready | `ci.yml` (Ruff + Pytest + TS + 60 KB bundle gate), `daily-prices.yml` (06:00 MX cron -> GitHub Pages), `refresh-coordinates.yml` (monthly PR). |
 
 ---
 
@@ -64,26 +62,28 @@ Originally conceived inside the monolithic `sina` repository, **Gasolina** now l
 
 ```text
 gasolina/
-├── app/                              # Frontend application (transitioning to Preact + Vite PWA)
-│   ├── public/                       # Static brand assets (icons, manifest targets)
+├── .github/workflows/
+│   ├── ci.yml                        # PR & push gate: Ruff + Pytest + TS + 60 KB bundle check
+│   ├── daily-prices.yml              # Daily 06:00 MX cron -> static JSON + GitHub Pages deploy
+│   └── refresh-coordinates.yml       # Monthly geocoding PR for newly issued CRE permits
+├── app/                              # Pure Preact + Vite + Tailwind CSS v4 + Leaflet PWA
+│   ├── public/                       # SVG mark, 192/512/maskable PWA icons, Apple touch icon
 │   └── src/
-│       ├── components/               # Reusable UI primitives, KPI cards, ranking tables, theme toggle
-│       ├── features/gasolina/        # GasolinaPage, StationMap (Leaflet), FuelCalculator, NearbyList
-│       ├── hooks/                    # Municipality catalog, URL/localStorage location sync, geolocation
-│       ├── lib/                      # Haversine math, price quantile categorization, static JSON client
+│       ├── components/               # Accessible combobox, KPI cards, ranking table, PWA banner & install CTA
+│       ├── features/gasolina/        # GasolinaPage, native L.map StationMap, FuelCalculator, NearbyList
+│       ├── hooks/                    # Lightweight URL search params, cached JSON query & catalog hooks
+│       ├── lib/                      # Haversine math, GPS bbox resolver, MAD price quantiles, static client
 │       └── styles/                   # Tailwind CSS v4 tokens ("Calypte costae" light & dark theme)
-├── datos/
-│   └── seeds/                        # Versioned national seeds (~390 KB total)
-│       ├── catalogo_municipios.json  # 32 states & 2,476 municipalities mapped to CNE IDs
-│       └── ubicaciones_gasolineras.parquet # 11,023 geocoded CRE station permits (zstd)
+├── datos/seeds/                      # Versioned national seeds (~390 KB total)
+│   ├── catalogo_municipios.json      # 32 states & 2,476 municipalities mapped to CNE IDs
+│   └── ubicaciones_gasolineras.parquet # 11,022 verified CRE station coordinates in Mexico (zstd)
 ├── src/gasolina/
 │   ├── config/                       # Paths, CNE endpoints, America/Mexico_City timezone helpers
-│   ├── scraping/                     # cre_gasolina.py (REST price fetcher + BS4 coordinate scraper)
-│   └── pipeline/                     # seeds.py (in-memory Arrow join -> static JSON exporter)
-├── tests/                            # Pytest suite verifying seed integrity & coordinate merging
-├── .env.example                      # Pipeline environment template
+│   ├── scraping/                     # cre_gasolina.py (hardened CNE extractor + BS4 + Nominatim fallback)
+│   └── pipeline/                     # seeds.py, build.py (batch CLI), refresh_coords.py (seed updater)
+├── tests/                            # Pytest suite (seeds, CNE edge cases, stale preservation & CLI)
 ├── pyproject.toml                    # Python >= 3.12 package & dependencies (uv)
-└── SPEC.md                           # Architecture & phased product roadmap
+└── SPEC.md                           # Architecture, contracts & completed roadmap
 ```
 
 ---
@@ -95,41 +95,42 @@ gasolina/
 - **Python 3.12+** with **[uv](https://docs.astral.sh/uv/)**
 - **Node.js 20+** and **npm**
 
-### 1. Run the Data Pipeline & Tests
+### 1. Run Pipeline Tests & Generate Local Static Data
 
 ```bash
 # Install Python dependencies
 uv sync
 
-# Run seed integrity & merge tests
-uv run python -m pytest tests/ -q
+# Run unit & seed integrity tests
+uv run pytest tests/ -v
 
-# Generate static catalog + municipality JSON locally (example: Hermosillo, Sonora)
-uv run python -c "from gasolina.pipeline.seeds import exportar_catalogo_estatico, exportar_municipio_estatico; exportar_catalogo_estatico(); exportar_municipio_estatico('sonora', 'hermosillo')"
+# Fetch live CNE prices + indexes directly into app/public/data for local testing (e.g. Hermosillo)
+uv run python -m gasolina.pipeline.build --estado sonora --municipio hermosillo --output app/public/data
 ```
 
-### 2. Run the Frontend Locally
+### 2. Run or Build the Preact PWA
 
 ```bash
 cd app
 npm install
-npm run dev
-```
+npm run dev                 # Dev server at http://localhost:5173
 
-Open **http://localhost:5173** in your browser.
+# Production build (GitHub Pages /gasolina/ base path)
+GITHUB_PAGES=true npm run build
+```
 
 ---
 
 ## Git Workflow & Contributing
 
-All changes follow a strict branch-based workflow (never committing directly to `main`):
+All changes follow a branch-based workflow (`main` remains stable and deployable at all times):
 
-- `feat/<slug>` — New roadmap deliverables (e.g., `feat/preact-migration`, `feat/pwa-manifest`)
+- `feat/<slug>` — New features and UX enhancements
 - `fix/<slug>` — Bug fixes in scraping, coordinate matching, or UI rendering
-- `chore/<slug>` / `ci/<slug>` — GitHub Actions cron pipelines, linting, dependency updates
+- `chore/<slug>` / `ci/<slug>` — Automated seed updates, workflows, dependency maintenance
 - `docs/<slug>` — Documentation and specification updates
 
-Before opening a Pull Request into `main`, ensure both `uv run python -m pytest tests/ -q` and `npm --prefix app run build` pass cleanly.
+Before opening a Pull Request into `main`, ensure `uv run ruff check src/ tests/`, `uv run pytest tests/ -q`, and `npm --prefix app run build` pass cleanly.
 
 ---
 

@@ -14,8 +14,8 @@ In the original `sina` monolith, fuel tracking shared a FastAPI server, PostgreS
 
 By splitting **Gasolina** into its own repository, we enforce a **100% serverless, zero-runtime-cost architecture**:
 - Fuel prices change at most once per day.
-- Station coordinates are nearly static (11,023 permits already geocoded in compressed Parquet).
-- Pre-computing static `.json` files via **GitHub Actions** and serving them with an installable **Preact + Vite PWA** on **GitHub Pages** eliminates backend servers, databases, cold starts, and hosting bills permanently.
+- Station coordinates are nearly static (11,022 verified permits geocoded in compressed Parquet).
+- Pre-computing static `.json` files via **GitHub Actions** and serving them with an installable **Preact + Vite PWA** on **GitHub Pages** (`https://sina-os.github.io/gasolina/`) eliminates backend servers, databases, cold starts, and hosting bills permanently.
 
 ### 1.2 Explicit Non-Goals (Separation of Concerns)
 
@@ -27,39 +27,38 @@ To keep this repository clean, maintainable, and resilient:
 
 ---
 
-## 2. Target Architecture
+## 2. Architecture
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────┐
 │                     GITHUB ACTIONS (Scheduled Cron)                      │
 │               Daily at 06:00 America/Mexico_City (12:00 UTC)             │
 │                                                                          │
-│  1. Load `datos/seeds/catalogo_municipios.json` (32 states, 2,476 muns)  │
-│  2. Load `datos/seeds/ubicaciones_gasolineras.parquet` (11,023 permits)  │
-│  3. Fetch daily CNE/CRE prices (`cre_gasolina.py`) w/ retry & backoff    │
+│  1. Restore prior static JSON cache (`actions/cache` for stale fallback) │
+│  2. Load `catalogo_municipios.json` + `ubicaciones_gasolineras.parquet`  │
+│  3. Fetch CNE/CRE prices (`gasolina.pipeline.build`) w/ retry & bounds   │
 │  4. Join prices + coordinates on `numero` (CRE permit) via PyArrow       │
-│  5. Emit partitioned static JSON + freshness manifest                    │
+│  5. Emit slug-partitioned JSON + `meta.json` + `municipios_bbox.json`    │
 └────────────────────────────────────┬─────────────────────────────────────┘
-                                     │ Deploy static artifacts
+                                     │ Atomic GitHub Pages deploy
                                      ▼
 ┌──────────────────────────────────────────────────────────────────────────┐
-│                        GITHUB PAGES (Static CDN)                         │
+│              GITHUB PAGES (`https://sina-os.github.io/gasolina/`)        │
 │                                                                          │
 │  /index.html · /manifest.webmanifest · /sw.js · /assets/*.js             │
-│  /data/meta.json                                                         │
-│  /data/catalogo.json                                                     │
-│  /data/gasolina/<estado>/<municipio>.json   (~5 KB – 45 KB gzipped)      │
+│  /data/meta.json · /data/catalogo.json · /data/municipios_bbox.json      │
+│  /data/gasolina/<slug_estado>/<slug_municipio>.json (~5–45 KB gzipped)   │
 └────────────────────────────────────┬─────────────────────────────────────┘
-                                     │ HTTPS (Stale-While-Revalidate)
+                                     │ HTTPS (Workbox Stale-While-Revalidate)
                                      ▼
 ┌──────────────────────────────────────────────────────────────────────────┐
 │                  USER DEVICE (iOS / Android / Desktop)                   │
-│             Preact + Vite PWA · Tailwind CSS v4 · Leaflet.js             │
+│       Pure Preact (~19 KB gzip) · Vite PWA · Tailwind v4 · Leaflet.js    │
 │                                                                          │
-│  • Installable to Home Screen (standalone PWA, offline app shell)        │
-│  • Interactive OpenStreetMap + quantile price markers (Low / Mid / High) │
-│  • Top-10 cheapest ranking + fill-up savings calculator                  │
-│  • Client-side Haversine "Near Me" (2 km radius) — GPS stays on device   │
+│  • Installable to Home Screen (standalone PWA, offline app shell + JSON) │
+│  • 1-tap GPS municipality auto-selection via `municipios_bbox.json`      │
+│  • Interactive OpenStreetMap + MAD quantile markers (Low / Mid / High)   │
+│  • Top-10 cheapest ranking + fill-up savings calculator + 2 km "Near Me" │
 └──────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -72,21 +71,22 @@ To keep this repository clean, maintainable, and resilient:
 | File | Records | Purpose |
 | :--- | :---: | :--- |
 | `catalogo_municipios.json` | 32 states, 2,476 municipalities | Maps normalized Mexican state and municipality names to official CNE `entidadId` and `municipioId` codes. |
-| `ubicaciones_gasolineras.parquet` | 11,023 stations | Maps CRE permit string (`numero`, e.g., `PL/10156/EXP/ES/2015`) to `estado`, `municipio`, `latitud`, and `longitud` (`zstd` compressed, ~247 KB). |
+| `ubicaciones_gasolineras.parquet` | 11,022 stations | Maps CRE permit string (`numero`, e.g., `PL/10156/EXP/ES/2015`) to `estado`, `municipio`, `latitud`, and `longitud` (`zstd` compressed, strictly verified within Mexico bounds `14.0°..33.5° N`, `-118.5°..-86.0° W`). |
 
 ### 3.2 Partitioned Static JSON Layout
 
-Rather than shipping a single multi-megabyte national JSON file to mobile devices on cellular networks, the build pipeline partitions data by municipality:
+All static endpoints use deterministic ASCII kebab-case slugs (`slugify("Baja California Sur")` -> `baja-california-sur`) so URLs never suffer double-encoding issues across CDNs and Service Worker caches:
 
-1. **`/data/meta.json`** — Global build timestamp, total active stations, and list of `(estado, municipio)` pairs that currently have active CRE price reports (used to dynamically filter empty municipalities in UI selectors).
-2. **`/data/catalogo.json`** — `{ "estados": { "<estado>": ["<municipio>", ...] } }`.
-3. **`/data/gasolina/<estado>/<municipio>.json`** — Municipality payload adhering to `GasolinaResponse`:
+1. **`/data/meta.json`** — Build timestamp, total active stations, unmapped permit count, and `{ "activos": { "<estado>": ["<municipio>", ...] } }` used by the UI to dynamically hide municipalities with zero CNE stations.
+2. **`/data/catalogo.json`** — Full `{ "estados": { "<estado>": ["<municipio>", ...] } }` fallback directory.
+3. **`/data/municipios_bbox.json`** — Compact `[estado, municipio, minLat, minLng, maxLat, maxLng, centerLat, centerLng]` tuples (~42 KB) powering instant offline GPS-to-municipality resolution.
+4. **`/data/gasolina/<slug_estado>/<slug_municipio>.json`** — Municipality payload adhering to `GasolinaResponse`:
 
 ```json
 {
   "status": "ok",
   "fuente": "static",
-  "fecha_datos": "2026-12-03T06:05:12-06:00",
+  "fecha_datos": "2026-12-05T06:05:12-06:00",
   "estado": "sonora",
   "municipio": "hermosillo",
   "total": 168,
@@ -100,83 +100,65 @@ Rather than shipping a single multi-megabyte national JSON file to mobile device
       "diesel": 25.19,
       "latitud": 29.09876,
       "longitud": -110.95432,
-      "fecha_extraccion": "2026-12-03T06:05:12-06:00"
+      "fecha_extraccion": "2026-12-05T06:05:12-06:00"
     }
   ]
 }
 ```
 
-### 3.3 Resilience & Coordinate Refresh Strategy
+### 3.3 Legacy Bugs Identified & Resolved During Migration
 
-- **Graceful CNE API Degradation:** If the government CNE endpoint fails or times out for a specific municipality during the daily cron run, the pipeline retains the previous day's static `.json` file and marks `fuente: "cache_vencido"` if older than 24 hours so the UI's `FreshnessBadge` informs the user transparently instead of breaking the page.
-- **Unmapped Permit Geocoding (Monthly Maintenance Workflow):** When `transform_gas_prices()` encounters a new CRE permit `numero` missing from `ubicaciones_gasolineras.parquet`, a separate scheduled maintenance workflow runs `scrape_municipio()` (and Nominatim / Google Maps geocoding fallback on `direccion`) to append the new coordinates back into `ubicaciones_gasolineras.parquet` via automated PR.
-
----
-
-## 4. Frontend & PWA Specification (`./app/`)
-
-### 4.1 Core User Experience (Preserved from SINA v1)
-
-1. **Cascading Autocomplete Selectors:** Fast keyboard-accessible state and municipality search, persisted in URL query parameters (`?estado=sonora&municipio=hermosillo`) and `localStorage`.
-2. **Fuel Type Pills & KPI Summary:** Instant switching between **Magna**, **Premium**, and **Diesel**, displaying municipal **Average**, **Minimum**, **Maximum**, and **Station Count**.
-3. **3-Panel Responsive Dashboard:**
-   - **Left Rail:** Top-10 cheapest stations + **Nearby Stations** (`NearbyList`, 2 km Haversine radius when GPS or manual reference pin is active).
-   - **Center Stage:** Lazy-loaded **Leaflet** map (`StationMap`) with memoized markers colored by local price quantiles (`Barato`, `Promedio`, `Caro`), category filter legend, GPS locate button, and manual reference pin mode.
-   - **Right Rail:** **Fill-Up Savings Calculator** (`FuelCalculator` by pesos or liters, comparing cheapest/pinned base station vs. selected/most expensive station) + **Station Detail Card** with one-tap Google Maps directions.
-4. **Editorial Design System & Dark Mode:** Warm desert neutrals and violet-magenta accents ("Calypte costae" palette) with zero-flash dark mode (`html.dark`) and inverted/dimmed dark map tiles.
-
-### 4.2 Preact + Vite PWA Target
-
-To optimize mobile load times on 3G/4G networks:
-- **Preact Migration:** Swap `react` / `react-dom` for `preact` + `@preact/preset-vite` (aliasing `react` -> `preact/compat` so Leaflet bindings or lightweight custom Leaflet hooks compile cleanly under a **< 60 KB gzipped** JS budget).
-- **Installable PWA (`vite-plugin-pwa`):**
-  - `manifest.webmanifest` with `display: "standalone"`, `192x192` & `512x512` maskable icons, Apple touch icons (`apple-mobile-web-app-capable`), and Spanish (`es-MX`) metadata.
-  - **Service Worker (Workbox):**
-    - `CacheFirst` for hashed JS/CSS bundles and self-hosted variable fonts (`Fraunces`, `Public Sans`).
-    - `StaleWhileRevalidate` for `/data/catalogo.json` and `/data/gasolina/**/*.json` (allows instant offline viewing of previously consulted municipalities).
+During our audit of the legacy `sina` codebase and seeds, 10 defects were identified and permanently fixed:
+1. **Corrupted Seed Coordinate (`PL/20670/EXP/ES/2017` in Delicias, Chihuahua had `lat: 2272.49, lng: -355773.1`):** Cleaned from `ubicaciones_gasolineras.parquet` and guarded with `es_coordenada_valida_mx()` across both seed readers and scrapers so invalid coordinates can never break Leaflet `fitBounds`.
+2. **Broken Selected Marker Halo CSS (`var(--color-price-low)35`):** Replaced invalid hex-alpha concatenation onto CSS custom properties in `StationMap.tsx` with theme-resolved hex palettes so selected markers render crisp glow rings.
+3. **Unmapped Stations Dropped from KPIs, Ranking & Calculator:** Decoupled `todasEstaciones` (price analytics) from `marcadores` (map pins) in `GasolinaPage.tsx` so stations awaiting geocoding still appear in KPIs, Top-10 cheapest rankings, and savings calculations.
+4. **Accent-Sensitive `"Diésel"` Matching:** Replaced case/accent-fragile substring checks in `cre_gasolina.py` with Unicode NFD normalization so `"Diesel"`, `"Diésel"`, and `"DIÉSEL"` all map reliably.
+5. **Duplicate Station Rows in `pivot_table`:** Grouped station metadata strictly by normalized `Numero` permit before pivoting fuel columns so minor CNE string variations never duplicate stations.
+6. **Unfiltered CNE Price Typos (`$0` / `$2,399/L`):** Added `limpiar_precio_mxn()` (`10.0 <= price <= 50.0` MXN/L) and ghost-station filtering.
+7. **Safari Lockdown / Private Mode Crash:** Wrapped all `localStorage` and `matchMedia` calls in `theme.ts` inside `try/catch` blocks to prevent `SecurityError` crashes prior to app mount.
+8. **State Reset Wiping User Preferences & Stuck Fuel Pill:** Replaced full `RESET` on municipality change with `CHANGE_MUNICIPIO` (preserving chosen fuel, calculator input, and active GPS pin) plus auto-fallback when a municipality does not sell `magna`.
+9. **Autocomplete Case, Accent & Blur Glitches:** Added accent-insensitive search (`"mexico"` -> `"México"`), Spanish preposition-aware title casing (`"Coahuila de Zaragoza"`), blur restoration, and one-tap `×` clear buttons.
+10. **Blocking `window.alert()` Calls & Tooltip HTML Injection:** Replaced `alert()` modals with non-blocking auto-dismissing status notices and HTML-escaped Leaflet tooltip strings.
 
 ---
 
-## 5. Phased Execution Roadmap
-
-Every phase below corresponds to focused Pull Requests following our Git branching workflow.
+## 4. Phased Execution Roadmap
 
 ### Phase 0 — Core Extraction & Decoupling (`transition-to-Sina`) ✅
 - [x] Extract `cre_gasolina.py`, `paths.py`, `credentials.py`, and `timezone.py` into `src/gasolina/`, removing all FastAPI, SQLAlchemy, Gas LP, Supermarket, and LLM dependencies.
-- [x] Extract `catalogo_municipios.json` and `ubicaciones_gasolineras.parquet` (11,023 stations) into `datos/seeds/`.
+- [x] Extract `catalogo_municipios.json` and `ubicaciones_gasolineras.parquet` into `datos/seeds/`.
 - [x] Implement `gasolina.pipeline.seeds` with PyArrow predicate filtering and static JSON export.
-- [x] Extract modular `GasolinaPage` + Leaflet UI components into `app/` with a clean static JSON client.
-- [x] Add baseline `pytest` suite (`tests/test_seeds.py`), `README.md`, and `SPEC.md`.
+- [x] Extract modular `GasolinaPage` + Leaflet UI components into `app/`.
+- [x] Add baseline `pytest` suite, `README.md`, and `SPEC.md`.
 
-### Phase 1 — Static Batch Builder & Resilience (`feat/static-pipeline-cli`)
-- [ ] Build CLI entry point (`python -m gasolina.pipeline.build`) supporting `--estado`, `--municipio`, and `--all` (national build) with bounded concurrency (`ThreadPoolExecutor` / `asyncio` + polite rate limiting).
-- [ ] Add exponential backoff, HTTP timeout handling, and fallback preservation of prior JSON files when CNE endpoints hiccup.
-- [ ] Generate `/data/meta.json` indexing only municipalities with active station prices so the frontend hides empty municipalities automatically.
-- [ ] Add unit tests with mocked CNE responses covering empty municipalities, malformed prices, and stale-data preservation.
+### Phase 1 — Static Batch Builder & Resilience (`feat/serverless-pwa`) ✅
+- [x] Build CLI entry point (`python -m gasolina.pipeline.build`) supporting `--estado`, `--municipio`, `--all`, and `--full-catalog` with bounded `ThreadPoolExecutor` concurrency.
+- [x] Add thread-local `requests.Session` with `urllib3` exponential backoff, price outlier guards, Mexico coordinate bounds validation, and stale JSON preservation (`fuente: "cache_vencido"`).
+- [x] Generate `/data/meta.json` indexing active municipalities so the frontend hides empty municipalities automatically, plus `gasolina.pipeline.refresh_coords` with Nominatim fallback.
+- [x] Add unit tests (`test_seeds.py`, `test_scraping.py`, `test_build_cli.py`) covering mocked CNE responses, empty payloads, corrupted coordinates, price outliers, and stale preservation.
 
-### Phase 2 — Preact Migration & Bundle Slimming (`feat/preact-migration`)
-- [ ] Replace `react` / `react-dom` with `preact` and `@preact/preset-vite` in `app/package.json` and `app/vite.config.ts`.
-- [ ] Replace `react-router-dom` with lightweight URL `history.replaceState` + `URLSearchParams` hook (single-page app needs no multi-route router).
-- [ ] Audit Leaflet integration under Preact (either `preact/compat` with `react-leaflet` or a thin 80-line direct `L.map` component to eliminate wrapper overhead).
-- [ ] Configure `base` path in `vite.config.ts` for GitHub Pages (`/gasolina/` or custom domain).
+### Phase 2 — Pure Preact Migration & Bundle Slimming (`feat/serverless-pwa`) ✅
+- [x] Replace `react`, `react-dom`, `react-router-dom`, `@tanstack/react-query`, and `react-leaflet` with pure **Preact** (`~19 KB gzipped` main bundle — less than 1/3 of the 60 KB budget).
+- [x] Implement lightweight `useUrlParams` and `useJsonQuery` hooks + native ~180-line `L.map` `StationMap.tsx` lazy chunk.
+- [x] Configure `base` path in `vite.config.ts` auto-switching between `/gasolina/` (`GITHUB_PAGES=true`) and `/` (local dev).
 
-### Phase 3 — PWA Manifest, Offline Mode & Geolocation UX (`feat/pwa-offline`)
-- [ ] Configure `vite-plugin-pwa` with `manifest.webmanifest`, maskable icons, and iOS install hints ("Share -> Add to Home Screen").
-- [ ] Configure Workbox runtime caching for `/data/*.json` and offline banner detection (`navigator.onLine`).
-- [ ] Add optional national bounding-box / geohash index (`/data/municipios_bbox.json`) so clicking "Use my location" on initial load auto-selects the user's municipality without typing.
+### Phase 3 — PWA Manifest, Offline Mode & Geolocation UX (`feat/serverless-pwa`) ✅
+- [x] Configure `vite-plugin-pwa` with `manifest.webmanifest`, `192x192` / `512x512` / maskable / Apple touch PNG icons, and Android + iOS Safari install prompt (`InstallPromptButton.tsx`).
+- [x] Configure Workbox `StaleWhileRevalidate` runtime caching for `/data/**/*.json`, `CacheFirst` for viewed OSM tiles, and `OfflineBanner.tsx`.
+- [x] Generate `/data/municipios_bbox.json` and implement client-side `resolverMunicipioPorGps()` for 1-tap GPS municipality detection right from the welcome screen and header.
 
-### Phase 4 — CI/CD & Scheduled GitHub Pages Deployment (`ci/github-actions-pages`)
-- [ ] Create `.github/workflows/ci.yml`: runs `ruff`, `pytest`, and `npm --prefix app run build` on every Pull Request.
-- [ ] Create `.github/workflows/daily-prices.yml`: runs daily at `12:00 UTC` (06:00 Mexico City) + `workflow_dispatch`, executes the static pipeline, builds `app/dist` with `/data`, and deploys atomically to GitHub Pages (`actions/deploy-pages`).
-- [ ] Create `.github/workflows/refresh-coordinates.yml`: manual/monthly workflow to detect unmapped CRE permits and open a PR updating `ubicaciones_gasolineras.parquet`.
+### Phase 4 — CI/CD & Scheduled GitHub Pages Deployment (`feat/serverless-pwa`) ✅
+- [x] Create `.github/workflows/ci.yml`: runs `ruff`, `pytest`, TypeScript check, Vite PWA build, and enforces the `< 60 KB` gzipped bundle budget on every PR.
+- [x] Create `.github/workflows/daily-prices.yml`: runs daily at `12:00 UTC` (06:00 Mexico City) + `workflow_dispatch`, restores prior cache for stale fallback, builds static `/data` + Preact PWA, and deploys atomically to GitHub Pages.
+- [x] Create `.github/workflows/refresh-coordinates.yml`: monthly/manual workflow to geocode newly issued CRE permits and open an automated PR updating `ubicaciones_gasolineras.parquet`.
 
 ---
 
-## 6. Definition of Done (v1.0 Release)
+## 5. Production Readiness Checklist (v1.0)
 
-**Gasolina v1.0** is ready for public announcement under **Sina-OS** when:
-1. Publicly live on GitHub Pages over HTTPS with zero server/database dependencies.
-2. Daily GitHub Actions cron completes reliably and updates static JSON prices across Mexico.
-3. Lighthouse PWA, Performance, Accessibility, and Best Practices scores are **>= 95** on mobile.
-4. Installable as a standalone app on both **iOS (Safari)** and **Android (Chrome)**, rendering the last consulted municipality even when offline.
-5. CI test suite (`pytest` + TypeScript/Vite build) is 100% green and enforced on `main`.
+- [x] Zero server/database runtime dependencies (100% static + GitHub Pages ready).
+- [x] Automated daily GitHub Actions cron + monthly coordinate maintenance PR workflow.
+- [x] Main Preact PWA bundle **19.1 KB gzipped** (< 60 KB budget) with lazy-loaded Leaflet chunk.
+- [x] Standalone installable PWA on iOS (Safari) and Android (Chrome) with offline JSON & app-shell caching.
+- [x] Automated `ruff` + `pytest` + TypeScript + Vite build suite 100% green.
+- [ ] Merge `transition-to-Sina` / `feat/serverless-pwa` into `main` and enable **Settings -> Pages -> Source: GitHub Actions** in the `Sina-OS/gasolina` repository settings.

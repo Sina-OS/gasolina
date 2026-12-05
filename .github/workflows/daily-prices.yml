@@ -1,0 +1,92 @@
+name: Daily Fuel Prices & GitHub Pages Deploy
+
+on:
+  schedule:
+    # Daily at 06:00 CST (12:00 UTC) after CNE morning price publication
+    - cron: "0 12 * * *"
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+    inputs:
+      estado:
+        description: "Optional state filter for quick targeted run (leave blank for full national build)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages-deploy"
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    name: Generate Static Prices & Deploy PWA
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv & Python 3.12
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: app/package-lock.json
+
+      - name: Restore prior static JSON cache (for graceful stale fallback)
+        uses: actions/cache@v4
+        with:
+          path: datos/public
+          key: gasolina-static-data-${{ github.run_id }}
+          restore-keys: |
+            gasolina-static-data-
+
+      - name: Install Python dependencies
+        run: uv sync
+
+      - name: Run static fuel price pipeline
+        env:
+          TARGET_ESTADO: ${{ inputs.estado }}
+        shell: bash
+        run: |
+          if [ -n "$TARGET_ESTADO" ]; then
+            uv run python -m gasolina.pipeline.build --estado "$TARGET_ESTADO" --workers 6 --output datos/public
+          else
+            uv run python -m gasolina.pipeline.build --all --workers 8 --output datos/public
+          fi
+
+      - name: Build Preact PWA
+        env:
+          GITHUB_PAGES: "true"
+        run: |
+          npm --prefix app ci
+          npm --prefix app run build
+
+      - name: Assemble static /data into PWA dist
+        run: |
+          mkdir -p app/dist/data
+          cp -r datos/public/* app/dist/data/
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: app/dist
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
