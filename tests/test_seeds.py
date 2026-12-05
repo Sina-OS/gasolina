@@ -1,4 +1,4 @@
-"""Tests for Gasolina seed datasets, coordinate validation, and static exporters."""
+"""Tests for Gasolina seed datasets, spatial outlier guards, and static exporters."""
 import json
 from pathlib import Path
 
@@ -15,6 +15,7 @@ from gasolina.pipeline.seeds import (
     cargar_ubicaciones_gasolineras,
     exportar_catalogo_estatico,
     exportar_municipios_bbox,
+    filtrar_puntos_coherentes_municipio,
     fusionar_precios_y_ubicaciones,
     obtener_ids_municipio,
     ruta_json_municipio,
@@ -22,7 +23,7 @@ from gasolina.pipeline.seeds import (
 from gasolina.scraping.cre_gasolina import es_coordenada_valida_mx, slugify
 
 
-def test_seed_files_exist_and_all_coordinates_within_mexico():
+def test_seed_files_exist_have_official_coverage_and_zero_spatial_outliers():
     assert CATALOGO_MUNICIPIOS_PATH.exists(), "Missing catalogo_municipios.json"
     assert UBICACIONES_GASOLINERAS_PARQUET_PATH.exists(), "Missing ubicaciones_gasolineras.parquet"
 
@@ -30,14 +31,29 @@ def test_seed_files_exist_and_all_coordinates_within_mexico():
     assert len(catalogo) == 32
 
     tabla = pq.read_table(UBICACIONES_GASOLINERAS_PARQUET_PATH)
-    assert tabla.num_rows >= 11_000
+    assert tabla.num_rows >= 14_900
     assert set(tabla.schema.names) >= {"numero", "estado", "municipio", "latitud", "longitud"}
 
-    # Every single row in the seed Parquet must fall strictly within Mexico's geographic bounds
-    for row in tabla.to_pylist():
+    rows = tabla.to_pylist()
+    permits = {r["numero"] for r in rows}
+    assert "PL/10156/EXP/ES/2015" in permits
+    assert "PL/20670/EXP/ES/2017" in permits
+    assert any(p.startswith("CNE/PL/") for p in permits)
+
+    por_mun: dict[tuple[str, str], list[tuple[str, float, float]]] = {}
+    for row in rows:
         assert es_coordenada_valida_mx(row["latitud"], row["longitud"]), (
             f"Out-of-bounds coordinate in seed: {row}"
         )
+        if row["estado"] and row["municipio"]:
+            por_mun.setdefault((row["estado"], row["municipio"]), []).append(
+                (row["numero"], float(row["latitud"]), float(row["longitud"]))
+            )
+
+    # Verify zero legacy cross-state municipal outliers remain in the seed
+    for (est, mun), pts in por_mun.items():
+        coherentes = filtrar_puntos_coherentes_municipio(pts)
+        assert len(coherentes) == len(pts), f"Spatial outlier found in {est}/{mun}"
 
 
 def test_obtener_ids_hermosillo():
@@ -53,6 +69,29 @@ def test_slugify_and_partition_path(tmp_path: Path):
     assert p == tmp_path / "gasolina" / "baja-california-sur" / "la-paz.json"
 
 
+def test_spatial_outlier_guard_nulls_rogue_pin_but_keeps_station_prices():
+    ubicaciones = {
+        "PL/1/EXP/ES/2015": {"latitud": 29.0800, "longitud": -110.9500},
+        "PL/2/EXP/ES/2015": {"latitud": 29.0950, "longitud": -110.9600},
+        "PL/3/EXP/ES/2015": {"latitud": 29.0700, "longitud": -110.9400},
+        # Rogue pin in Chiapas (~2,480 km away) declared for a Hermosillo station
+        "PL/ROGUE/EXP/ES/2015": {"latitud": 14.8950, "longitud": -92.2636},
+    }
+    precios = [
+        {"numero": k, "nombre": k, "direccion": "HMO", "magna": 23.50, "premium": None, "diesel": None, "fecha_extraccion": "2026-12-05T08:00:00-06:00"}
+        for k in ubicaciones
+    ]
+    merged = fusionar_precios_y_ubicaciones(precios, ubicaciones)
+    por_num = {m["numero"]: m for m in merged}
+
+    assert len(por_num) == 4
+    assert por_num["PL/1/EXP/ES/2015"]["latitud"] == pytest.approx(29.08)
+    # Rogue station keeps its price for KPIs/Ranking/Calculator, but pin is suppressed
+    assert por_num["PL/ROGUE/EXP/ES/2015"]["magna"] == pytest.approx(23.50)
+    assert por_num["PL/ROGUE/EXP/ES/2015"]["latitud"] is None
+    assert por_num["PL/ROGUE/EXP/ES/2015"]["longitud"] is None
+
+
 def test_coordinate_merge_discards_corrupted_coords_and_exports_bbox(tmp_path: Path):
     sample_parquet = tmp_path / "gasolineras.parquet"
     pq.write_table(
@@ -65,7 +104,7 @@ def test_coordinate_merge_discards_corrupted_coords_and_exports_bbox(tmp_path: P
                 "longitud": -110.8879,
             },
             {
-                "numero": "PL/20670/EXP/ES/2017",
+                "numero": "PL/BAD/EXP/ES/2017",
                 "estado": "sonora",
                 "municipio": "hermosillo",
                 "latitud": 2272.49,
@@ -75,37 +114,9 @@ def test_coordinate_merge_discards_corrupted_coords_and_exports_bbox(tmp_path: P
         sample_parquet,
     )
 
-    ubicaciones = cargar_ubicaciones_gasolineras(
-        estado="sonora", municipio="hermosillo", parquet_path=sample_parquet
-    )
+    ubicaciones = cargar_ubicaciones_gasolineras(parquet_path=sample_parquet)
     assert "PL/10156/EXP/ES/2015" in ubicaciones
-    assert "PL/20670/EXP/ES/2017" not in ubicaciones
-
-    precios = [
-        {
-            "numero": "PL/10156/EXP/ES/2015",
-            "nombre": "ESTACION VALIDA",
-            "direccion": "BLVD KINO 100",
-            "magna": 23.99,
-            "premium": 25.49,
-            "diesel": None,
-            "fecha_extraccion": "2026-12-05T08:00:00-06:00",
-        },
-        {
-            "numero": "PL/20670/EXP/ES/2017",
-            "nombre": "ESTACION SIN COORDS VALIDAS",
-            "direccion": "CENTRO",
-            "magna": 22.99,
-            "premium": None,
-            "diesel": None,
-            "fecha_extraccion": "2026-12-05T08:00:00-06:00",
-        },
-    ]
-    merged = fusionar_precios_y_ubicaciones(precios, ubicaciones)
-    assert len(merged) == 2
-    assert merged[0]["latitud"] == pytest.approx(29.17866)
-    assert merged[1]["latitud"] is None
-    assert merged[1]["magna"] == pytest.approx(22.99)
+    assert "PL/BAD/EXP/ES/2017" not in ubicaciones
 
     cat_file = exportar_catalogo_estatico(output_dir=tmp_path)
     bbox_file = exportar_municipios_bbox(output_dir=tmp_path, parquet_path=sample_parquet)

@@ -1,13 +1,14 @@
 """
-CRE / CNE fuel price extraction, BeautifulSoup station coordinate scraping,
-and Nominatim geocoding fallback.
+CRE / CNE fuel price extraction, Official Government XML coordinate ingestion,
+and fallback geocoding utilities.
 
-Hardened against legacy edge cases:
+Standardized ETL guarantees:
+- Canonical permit normalization (`PL/...` and `CNE/PL/...`, uppercase, slash-trimmed).
+- Control-character stripping & Unicode NFC normalization on station names and addresses.
 - Accent/case-insensitive fuel classification ("Diésel" / "Diesel" / "DIÉSEL").
-- Strict deduplication by CRE permit (`numero`) even when CNE subproducts vary in name/address strings.
-- Plausible MXN/liter price filter (rejects $0, negative, or decimal-typo outliers like $2,399/L).
-- Strict Mexico geographic bounding-box validation (rejects corrupted coordinates).
-- Thread-local HTTP session with exponential backoff retries on transient 429/5xx/network errors.
+- Strict deduplication (1 record per permit `numero`).
+- Plausible MXN/liter price filter (`10.0 <= price <= 50.0`, rejects $0, negative, or decimal typos).
+- Authoritative government-declared coordinates (`publicaciones/places` XML) validated within Mexico bounds.
 """
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ import re
 import threading
 import time
 import unicodedata
+import xml.etree.ElementTree as ET
 from typing import Any, Dict, List, Optional
 
 import pandas as pd
@@ -27,6 +29,7 @@ from urllib3.util.retry import Retry
 
 from gasolina.config.credentials import (
     HEADERS,
+    cne_places_xml_url,
     cne_refer,
     gasolina_api_rest,
     gasolineras_ubi,
@@ -35,7 +38,7 @@ from gasolina.config.timezone import get_mexico_now
 
 log = logging.getLogger(__name__)
 
-# Geographic bounding box for Mexico (including Baja California & Islas Marías/Cozumel)
+# Geographic bounding box for Mexico (including Baja California & Cozumel)
 LAT_MIN_MX = 14.0
 LAT_MAX_MX = 33.5
 LNG_MIN_MX = -118.5
@@ -44,6 +47,9 @@ LNG_MAX_MX = -86.0
 # Plausible retail fuel price range in MXN per liter (guards against CNE data-entry typos)
 PRECIO_MIN_MXN = 10.0
 PRECIO_MAX_MXN = 50.0
+
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]+")
+_SLASH_SPACES_RE = re.compile(r"\s*/\s*")
 
 _thread_local = threading.local()
 
@@ -60,8 +66,21 @@ def slugify(text: str) -> str:
     return clean.strip("-")
 
 
-# Keep underscore alias for backward compatibility
 _slugify = slugify
+
+
+def normalizar_permiso(val: Any) -> str:
+    """
+    Canonicalizes a CRE / CNE permit identifier (e.g. `PL/10156/EXP/ES/2015` or
+    `CNE/PL/693/EXP/ES/2026`), removing control characters, normalizing slashes,
+    and uppercasing.
+    """
+    if val is None or pd.isna(val):
+        return ""
+    limpio = _CONTROL_CHARS_RE.sub(" ", str(val))
+    limpio = _SLASH_SPACES_RE.sub("/", limpio)
+    limpio = " ".join(limpio.split()).strip().upper()
+    return limpio
 
 
 def es_coordenada_valida_mx(lat: Any, lng: Any) -> bool:
@@ -105,9 +124,11 @@ def _clasificar_combustible(subproducto: Any) -> str:
 
 
 def _limpiar_texto(val: Any) -> str:
+    """Strips control chars, normalizes Unicode NFC, and collapses repeated spaces."""
     if val is None or pd.isna(val):
         return ""
-    return " ".join(str(val).split()).strip()
+    s = unicodedata.normalize("NFC", _CONTROL_CHARS_RE.sub(" ", str(val)))
+    return " ".join(s.split()).strip()
 
 
 def _get_http_session(
@@ -127,11 +148,62 @@ def _get_http_session(
             allowed_methods=frozenset(["GET"]),
             raise_on_status=False,
         )
-        adapter = HTTPAdapter(max_retries=retry, pool_connections=16, pool_maxsize=16)
+        adapter = HTTPAdapter(max_retries=retry, pool_connections=20, pool_maxsize=20)
         session.mount("https://", adapter)
         session.mount("http://", adapter)
         _thread_local.session = session
     return session
+
+
+def parse_official_places_xml(xml_bytes: bytes) -> Dict[str, Dict[str, float]]:
+    """
+    Parses the official CRE/CNE `places` XML payload (`Acuerdo A/041/2018`),
+    extracting `{ permit_numero: {"latitud": lat, "longitud": lng} }` for all
+    entries with valid Mexico coordinates.
+    """
+    root = ET.fromstring(xml_bytes)
+    resultado: Dict[str, Dict[str, float]] = {}
+
+    for place in root.findall("place"):
+        permiso = normalizar_permiso(place.findtext("cre_id"))
+        if not permiso:
+            continue
+        loc = place.find("location")
+        if loc is None:
+            continue
+        x_txt = (loc.findtext("x") or "").strip()
+        y_txt = (loc.findtext("y") or "").strip()
+        if not x_txt or not y_txt:
+            continue
+        try:
+            lng = float(x_txt)
+            lat = float(y_txt)
+        except ValueError:
+            continue
+
+        if es_coordenada_valida_mx(lat, lng):
+            resultado[permiso] = {
+                "latitud": round(lat, 6),
+                "longitud": round(lng, 6),
+            }
+
+    return resultado
+
+
+def fetch_official_places_coords(
+    url: str = cne_places_xml_url,
+    timeout: float = 30.0,
+    session: requests.Session | None = None,
+) -> Dict[str, Dict[str, float]]:
+    """
+    Downloads and parses the official government station registry XML (~15,000 permits).
+    """
+    http = session or _get_http_session()
+    resp = http.get(url, headers={"User-Agent": HEADERS["User-Agent"]}, timeout=timeout)
+    resp.raise_for_status()
+    coords = parse_official_places_xml(resp.content)
+    log.info("Loaded %d official government station coordinates from %s", len(coords), url)
+    return coords
 
 
 def _build_catalogo_js(mun_dict: Dict[str, Any]) -> Dict[str, List[str]]:
@@ -177,20 +249,20 @@ def transform_gas_prices(
     raw_data: Dict[str, Any] | None = None,
 ) -> List[Dict[str, Any]]:
     """
-    Extracts and normalizes Magna, Premium, and Diesel prices per unique CRE permit (`numero`).
+    Extracts and normalizes Magna, Premium, and Diesel prices per unique permit (`numero`).
     `raw_data` may be injected directly in unit tests to bypass network I/O.
     """
     data = raw_data if raw_data is not None else extract_gas_prices(entidad_id, municipio_id)
     items = data.get("Value") or []
-    if not items:
+    if not items or not isinstance(items, list):
         return []
 
-    df = pd.DataFrame(items)
+    df = pd.DataFrame([i for i in items if isinstance(i, dict)])
     required = {"Numero", "SubProducto", "PrecioVigente"}
     if df.empty or not required.issubset(df.columns):
         return []
 
-    df["Numero"] = df["Numero"].map(_limpiar_texto)
+    df["Numero"] = df["Numero"].map(normalizar_permiso)
     df = df[df["Numero"] != ""]
     if df.empty:
         return []
@@ -200,7 +272,7 @@ def transform_gas_prices(
     df["Combustible"] = df["SubProducto"].map(_clasificar_combustible)
     df["PrecioLimpio"] = df["PrecioVigente"].map(limpiar_precio_mxn)
 
-    # Deduplicate station metadata strictly by permit `Numero`
+    # Deduplicate station metadata strictly by canonical permit `Numero`
     meta = (
         df.groupby("Numero", as_index=False)
         .agg({"Nombre": "first", "Direccion": "first"})
@@ -228,15 +300,14 @@ def transform_gas_prices(
             merged[col] = None
 
     ahora = get_mexico_now().isoformat()
-    estado_norm = estado.strip().lower()
-    mun_norm = municipio.strip().lower()
+    estado_norm = _limpiar_texto(estado).lower()
+    mun_norm = _limpiar_texto(municipio).lower()
 
     registros: List[Dict[str, Any]] = []
     for _, row in merged.iterrows():
         magna = limpiar_precio_mxn(row.get("Magna"))
         premium = limpiar_precio_mxn(row.get("Premium"))
         diesel = limpiar_precio_mxn(row.get("Diesel"))
-        # Skip ghost stations with zero valid prices
         if magna is None and premium is None and diesel is None:
             continue
         registros.append({
@@ -255,7 +326,7 @@ def transform_gas_prices(
 
 
 def _get_station_links(estado: str, municipio: str) -> List[str]:
-    """Extracts detail page URLs for all gas stations in a municipality."""
+    """Extracts detail page URLs for all gas stations in a municipality (secondary fallback)."""
     url = f"{gasolineras_ubi}/{slugify(estado)}/{slugify(municipio)}/"
     http = _get_http_session()
 
@@ -279,12 +350,11 @@ def _get_station_links(estado: str, municipio: str) -> List[str]:
                 seen.add(href_str)
                 links.append(href_str)
 
-    log.info("  %s: %d station links found", municipio, len(links))
     return links
 
 
 def _scrape_station(url: str) -> Optional[Dict[str, Any]]:
-    """Extracts CRE permit number and validated Mexico coordinates from a station page."""
+    """Extracts permit number and validated Mexico coordinates from a station page."""
     http = _get_http_session()
     try:
         response = http.get(url, headers=HEADERS, timeout=15)
@@ -303,7 +373,7 @@ def _scrape_station(url: str) -> Optional[Dict[str, Any]]:
         if not isinstance(strong, Tag):
             continue
         if strong.string and "Permiso" in str(strong.string):
-            permiso = li.get_text(strip=True).replace("Permiso:", "").strip()
+            permiso = normalizar_permiso(li.get_text(strip=True).replace("Permiso:", ""))
             break
 
     lat: Optional[float] = None
@@ -316,7 +386,7 @@ def _scrape_station(url: str) -> Optional[Dict[str, Any]]:
             cand_lat = float(m.group(1))
             cand_lng = float(m.group(2))
             if es_coordenada_valida_mx(cand_lat, cand_lng):
-                lat, lng = cand_lat, cand_lng
+                lat, lng = round(cand_lat, 6), round(cand_lng, 6)
                 break
             log.warning(
                 "Discarding out-of-bounds scraped coordinates (%s, %s) at %s",
@@ -326,7 +396,6 @@ def _scrape_station(url: str) -> Optional[Dict[str, Any]]:
             )
 
     if not permiso or lat is None or lng is None:
-        log.warning("Incomplete or invalid station data — permiso=%s, lat=%s | %s", permiso, lat, url)
         return None
 
     return {
@@ -341,16 +410,13 @@ def scrape_municipio(
     municipio: str,
     delay: float = 1.0,
 ) -> List[Dict[str, Any]]:
-    """Scrapes validated coordinates for all gas stations in `(estado, municipio)`."""
+    """Scrapes validated coordinates for stations in `(estado, municipio)` (secondary fallback)."""
     links = _get_station_links(estado, municipio)
     if not links:
         return []
 
     resultados: List[Dict[str, Any]] = []
-    total = len(links)
-
-    for i, link in enumerate(links, 1):
-        log.info("    [%d/%d] %s", i, total, link.rstrip("/").split("/")[-1])
+    for link in links:
         data = _scrape_station(link)
         if data:
             resultados.append({
@@ -363,7 +429,6 @@ def scrape_municipio(
         if delay > 0:
             time.sleep(delay)
 
-    log.info("  Completed %s: %d/%d valid stations extracted", municipio, len(resultados), total)
     return resultados
 
 
@@ -374,8 +439,8 @@ def geocode_address_nominatim(
     timeout: float = 10.0,
 ) -> Optional[tuple[float, float]]:
     """
-    Polite OpenStreetMap Nominatim fallback geocoder for newly issued CRE permits
-    not yet listed on `gasolinamexico.com.mx`. Enforces Mexico bounding box.
+    Tertiary OpenStreetMap Nominatim fallback geocoder for brand-new permits
+    whose `<location>` is still blank in the government XML.
     """
     q_parts = [p.strip() for p in (direccion, municipio, estado, "México") if p and p.strip()]
     if len(q_parts) < 3:

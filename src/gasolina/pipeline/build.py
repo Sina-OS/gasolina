@@ -1,9 +1,14 @@
 """
 Phase 1 Static Batch Builder CLI (`python -m gasolina.pipeline.build`).
 
-Generates `/data/catalogo.json`, `/data/municipios_bbox.json`, `/data/meta.json`,
-and partitioned `/data/gasolina/<slug_estado>/<slug_municipio>.json` payloads
-with bounded concurrency and graceful stale-data preservation on CNE API failures.
+Standardized daily ETL flow:
+1. Loads `ubicaciones_gasolineras.parquet` seed + merges live Official Government XML
+   coordinates (`publicaciones/places`, ~15,000 permits) so new permits appear automatically.
+2. Fetches daily CNE fuel prices across Mexico with bounded concurrency & retries.
+3. Applies price outlier filtering, canonical permit deduplication, and intra-municipality
+   spatial coherence filtering (>120 km rogue coordinate protection).
+4. Preserves prior static JSON (`fuente="cache_vencido"`) if CNE hiccups on a municipality.
+5. Emits `/data/catalogo.json`, `/data/municipios_bbox.json`, and `/data/meta.json`.
 """
 from __future__ import annotations
 
@@ -33,6 +38,7 @@ from gasolina.pipeline.seeds import (
 )
 from gasolina.scraping.cre_gasolina import (
     construir_respuesta_gasolina,
+    fetch_official_places_coords,
     transform_gas_prices,
 )
 
@@ -107,7 +113,7 @@ def _construir_lista_tareas(
     output_dir: Path,
     estado: str | None = None,
     municipio: str | None = None,
-    full_catalog: bool = False,
+    seeded_only: bool = False,
 ) -> list[TareaMunicipio]:
     est_filtro = estado.strip().lower() if estado else None
     mun_filtro = municipio.strip().lower() if municipio else None
@@ -123,8 +129,7 @@ def _construir_lista_tareas(
             if mun_filtro and mun_norm != mun_filtro:
                 continue
 
-            if not est_filtro and not full_catalog:
-                # Default `--all`: build all seeded municipalities + any with prior JSON
+            if not est_filtro and seeded_only:
                 tiene_previo = ruta_json_municipio(output_dir, est_norm, mun_norm).is_file()
                 if (est_norm, mun_norm) not in pares_semilla and not tiene_previo:
                     continue
@@ -141,10 +146,6 @@ def _construir_lista_tareas(
 
 
 def _escanear_activos_en_disco(output_dir: Path) -> tuple[dict[str, list[str]], int, int]:
-    """
-    Scans `<output_dir>/gasolina/**/*.json` so partial runs (`--estado sonora`)
-    still keep previously generated states indexed inside `meta.json`.
-    """
     activos: dict[str, set[str]] = {}
     total_estaciones = 0
     sin_coords = 0
@@ -178,16 +179,16 @@ def ejecutar_build(
     estado: str | None = None,
     municipio: str | None = None,
     todos: bool = False,
-    full_catalog: bool = False,
-    workers: int = 6,
-    delay_s: float = 0.04,
+    seeded_only: bool = False,
+    sync_official_xml: bool = True,
+    workers: int = 10,
+    delay_s: float = 0.02,
     catalogo_path: Path = CATALOGO_MUNICIPIOS_PATH,
     parquet_path: Path = UBICACIONES_GASOLINERAS_PARQUET_PATH,
     fetch_fn: Callable[[str, str, int, str], list[dict[str, Any]]] = transform_gas_prices,
 ) -> dict[str, Any]:
     """
-    Executes the static build pipeline and writes `catalogo.json`,
-    `municipios_bbox.json`, `meta.json`, and municipality JSON files.
+    Executes the standardized static ETL build pipeline.
     """
     if municipio and not estado:
         raise ValueError("--municipio requires --estado.")
@@ -196,10 +197,23 @@ def ejecutar_build(
 
     output_dir.mkdir(parents=True, exist_ok=True)
     exportar_catalogo_estatico(output_dir=output_dir, catalogo_path=catalogo_path)
-    exportar_municipios_bbox(output_dir=output_dir, parquet_path=parquet_path)
 
     catalogo = cargar_catalogo_municipios(catalogo_path)
     coords_por_permiso, pares_semilla = cargar_ubicaciones_agrupadas(parquet_path)
+
+    # Overlay live official government XML coordinates (`publicaciones/places`) when enabled
+    permisos_xml_nuevos = 0
+    if sync_official_xml and fetch_fn is transform_gas_prices:
+        try:
+            oficiales = fetch_official_places_coords()
+            permisos_xml_nuevos = len(set(oficiales) - set(coords_por_permiso))
+            coords_por_permiso.update(oficiales)
+        except Exception as e:  # noqa: BLE001
+            log.warning(
+                "Official XML sync unavailable (%s); continuing with Parquet seed (%d permits).",
+                e,
+                len(coords_por_permiso),
+            )
 
     tareas = _construir_lista_tareas(
         catalogo=catalogo,
@@ -207,13 +221,13 @@ def ejecutar_build(
         output_dir=output_dir,
         estado=estado,
         municipio=municipio,
-        full_catalog=full_catalog,
+        seeded_only=seeded_only,
     )
     if not tareas:
         raise ValueError("No matching municipalities found in catalog.")
 
     ahora = get_mexico_now()
-    workers = max(1, min(int(workers), 16))
+    workers = max(1, min(int(workers), 20))
 
     def _procesar(t: TareaMunicipio) -> ResultadoMunicipio:
         if delay_s > 0:
@@ -276,6 +290,9 @@ def ejecutar_build(
             for fut in as_completed(futuros):
                 resultados.append(fut.result())
 
+    # Export bbox index AFTER generating municipality JSONs so newly covered municipalities are indexed
+    exportar_municipios_bbox(output_dir=output_dir, parquet_path=parquet_path)
+
     activos_disco, total_est_disco, sin_coords_disco = _escanear_activos_en_disco(output_dir)
     total_mun_activos = sum(len(v) for v in activos_disco.values())
 
@@ -299,6 +316,8 @@ def ejecutar_build(
         "errores": sum(1 for r in resultados if r.estado_corrida == "error"),
         "municipios_activos": total_mun_activos,
         "estaciones_totales": total_est_disco,
+        "permisos_sin_coordenadas": sin_coords_disco,
+        "permisos_xml_adicionales": permisos_xml_nuevos,
     }
     log.info("Build summary: %s", conteo)
     return conteo
@@ -306,18 +325,23 @@ def ejecutar_build(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Generate static JSON fuel price datasets for GitHub Pages."
+        description="Generate standardized static JSON fuel price datasets for GitHub Pages."
     )
     parser.add_argument("--estado", type=str, default=None, help="State name (e.g. 'sonora').")
     parser.add_argument("--municipio", type=str, default=None, help="Municipality name (e.g. 'hermosillo').")
-    parser.add_argument("--all", dest="todos", action="store_true", help="Build national dataset.")
+    parser.add_argument("--all", dest="todos", action="store_true", help="Build full national dataset (all 2,476 municipalities).")
     parser.add_argument(
-        "--full-catalog",
+        "--seeded-only",
         action="store_true",
-        help="Probe all 2,476 municipalities instead of seeded + previously active ones.",
+        help="Restrict --all to municipalities already present in seed or prior output.",
     )
-    parser.add_argument("--workers", type=int, default=6, help="Max concurrent CNE HTTP workers (1-16).")
-    parser.add_argument("--delay", type=float, default=0.04, help="Polite per-worker delay in seconds.")
+    parser.add_argument(
+        "--no-official-xml",
+        action="store_true",
+        help="Skip live official CRE/CNE XML sync and use Parquet seed only.",
+    )
+    parser.add_argument("--workers", type=int, default=10, help="Max concurrent CNE HTTP workers (1-20).")
+    parser.add_argument("--delay", type=float, default=0.02, help="Polite per-worker delay in seconds.")
     parser.add_argument(
         "--output",
         type=Path,
@@ -337,7 +361,8 @@ def main(argv: list[str] | None = None) -> int:
         estado=args.estado,
         municipio=args.municipio,
         todos=args.todos,
-        full_catalog=args.full_catalog,
+        seeded_only=args.seeded_only,
+        sync_official_xml=not args.no_official_xml,
         workers=args.workers,
         delay_s=args.delay,
     )

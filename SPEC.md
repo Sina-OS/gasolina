@@ -14,7 +14,7 @@ In the original `sina` monolith, fuel tracking shared a FastAPI server, PostgreS
 
 By splitting **Gasolina** into its own repository, we enforce a **100% serverless, zero-runtime-cost architecture**:
 - Fuel prices change at most once per day.
-- Station coordinates are nearly static (11,022 verified permits geocoded in compressed Parquet).
+- Station coordinates are sourced directly from official government regulatory declarations (**14,963** verified permits in compressed Parquet + daily live XML sync under CRE/CNE `Acuerdo A/041/2018`).
 - Pre-computing static `.json` files via **GitHub Actions** and serving them with an installable **Preact + Vite PWA** on **GitHub Pages** (`https://sina-os.github.io/gasolina/`) eliminates backend servers, databases, cold starts, and hosting bills permanently.
 
 ### 1.2 Explicit Non-Goals (Separation of Concerns)
@@ -35,9 +35,9 @@ To keep this repository clean, maintainable, and resilient:
 │               Daily at 06:00 America/Mexico_City (12:00 UTC)             │
 │                                                                          │
 │  1. Restore prior static JSON cache (`actions/cache` for stale fallback) │
-│  2. Load `catalogo_municipios.json` + `ubicaciones_gasolineras.parquet`  │
-│  3. Fetch CNE/CRE prices (`gasolina.pipeline.build`) w/ retry & bounds   │
-│  4. Join prices + coordinates on `numero` (CRE permit) via PyArrow       │
+│  2. Sync live Official CRE/CNE `places` XML + `ubicaciones_gasolineras`  │
+│  3. Fetch CNE/CRE prices (`gasolina.pipeline.build`) across 2,476 muns   │
+│  4. Apply 5-layer ETL + spatial outlier guard (<=120 km municipal median)│
 │  5. Emit slug-partitioned JSON + `meta.json` + `municipios_bbox.json`    │
 └────────────────────────────────────┬─────────────────────────────────────┘
                                      │ Atomic GitHub Pages deploy
@@ -71,7 +71,7 @@ To keep this repository clean, maintainable, and resilient:
 | File | Records | Purpose |
 | :--- | :---: | :--- |
 | `catalogo_municipios.json` | 32 states, 2,476 municipalities | Maps normalized Mexican state and municipality names to official CNE `entidadId` and `municipioId` codes. |
-| `ubicaciones_gasolineras.parquet` | 11,022 stations | Maps CRE permit string (`numero`, e.g., `PL/10156/EXP/ES/2015`) to `estado`, `municipio`, `latitud`, and `longitud` (`zstd` compressed, strictly verified within Mexico bounds `14.0°..33.5° N`, `-118.5°..-86.0° W`). |
+| `ubicaciones_gasolineras.parquet` | 14,963 stations | Authoritative CRE & `CNE/PL/...` permit coordinates (`Acuerdo A/041/2018` official registry, `zstd` compressed, verified within Mexico bounds `14.0°..33.5° N`, `-118.5°..-86.0° W` and scrubbed of cross-municipality spatial outliers). |
 
 ### 3.2 Partitioned Static JSON Layout
 
@@ -119,6 +119,7 @@ During our audit of the legacy `sina` codebase and seeds, 10 defects were identi
 8. **State Reset Wiping User Preferences & Stuck Fuel Pill:** Replaced full `RESET` on municipality change with `CHANGE_MUNICIPIO` (preserving chosen fuel, calculator input, and active GPS pin) plus auto-fallback when a municipality does not sell `magna`.
 9. **Autocomplete Case, Accent & Blur Glitches:** Added accent-insensitive search (`"mexico"` -> `"México"`), Spanish preposition-aware title casing (`"Coahuila de Zaragoza"`), blur restoration, and one-tap `×` clear buttons.
 10. **Blocking `window.alert()` Calls & Tooltip HTML Injection:** Replaced `alert()` modals with non-blocking auto-dismissing status notices and HTML-escaped Leaflet tooltip strings.
+11. **Missing 3,941 Official Permits (incl. `CNE/PL/.../2025–2026`) & 224 Cross-State Mislabeled Coordinates:** Integrated automated daily ingestion of the official government XML registry (`publicaciones/places`, Acuerdo A/041/2018), expanding coverage from 11,022 to **14,963** permits and adding a `120 km` intra-municipality Haversine median guard (`filtrar_puntos_coherentes_municipio`) so rogue cross-state pins are suppressed on the map without dropping station prices.
 
 ---
 

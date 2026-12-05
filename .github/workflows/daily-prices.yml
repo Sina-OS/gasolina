@@ -62,9 +62,9 @@ jobs:
         shell: bash
         run: |
           if [ -n "$TARGET_ESTADO" ]; then
-            uv run python -m gasolina.pipeline.build --estado "$TARGET_ESTADO" --workers 6 --output datos/public
+            uv run python -m gasolina.pipeline.build --estado "$TARGET_ESTADO" --workers 8 --output datos/public
           else
-            uv run python -m gasolina.pipeline.build --all --workers 8 --output datos/public
+            uv run python -m gasolina.pipeline.build --all --workers 12 --output datos/public
           fi
 
       - name: Build Preact PWA

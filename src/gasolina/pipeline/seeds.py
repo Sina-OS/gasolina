@@ -1,13 +1,17 @@
 """
-Seed readers, bounding-box indexer, and static JSON generator for GitHub Pages.
+Seed readers, spatial outlier filters, bounding-box indexer, and static JSON generator.
 
-Joins `ubicaciones_gasolineras.parquet` station coordinates with live CRE/CNE
-price records in memory and emits URL-safe slug-partitioned static JSON files.
+Joins official CRE/CNE coordinates (`publicaciones/places` XML + `ubicaciones_gasolineras.parquet`)
+onto CNE price records and enforces intra-municipality spatial coherence so rogue coordinates
+in another state can never distort Leaflet bounds or Haversine proximity.
 """
 from __future__ import annotations
 
 import json
+import logging
+import math
 from pathlib import Path
+from statistics import median
 from typing import Any
 
 import pyarrow.compute as pc
@@ -22,9 +26,59 @@ from gasolina.scraping.cre_gasolina import (
     _build_catalogo_js,
     construir_respuesta_gasolina,
     es_coordenada_valida_mx,
+    normalizar_permiso,
     slugify,
     transform_gas_prices,
 )
+
+log = logging.getLogger(__name__)
+
+# Maximum plausible distance (km) from a municipality's station median before a pin
+# is treated as a cross-state data-entry error (Mexican municipalities are <120 km from their urban core).
+MAX_MUNICIPIO_RADIUS_KM = 120.0
+
+
+def haversine_km(la1: float, lo1: float, la2: float, lo2: float) -> float:
+    """Great-circle distance in kilometers between two WGS84 coordinates."""
+    r = 6371.0
+    dla = math.radians(la2 - la1)
+    dlo = math.radians(lo2 - lo1)
+    a = (
+        math.sin(dla / 2) ** 2
+        + math.cos(math.radians(la1))
+        * math.cos(math.radians(la2))
+        * math.sin(dlo / 2) ** 2
+    )
+    return r * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
+
+
+def filtrar_puntos_coherentes_municipio(
+    puntos: list[tuple[str, float, float]],
+    max_radius_km: float = MAX_MUNICIPIO_RADIUS_KM,
+) -> set[str]:
+    """
+    Given `[(numero, lat, lng), ...]` for a single municipality, returns the set of
+    `numero` permits whose coordinates are spatially coherent with the municipality's
+    median cluster (when `>= 3` stations exist). Filters out cross-state declaration typos.
+    """
+    if len(puntos) < 3:
+        return {num for num, _, _ in puntos}
+
+    med_lat = median(la for _, la, _ in puntos)
+    med_lng = median(lo for _, _, lo in puntos)
+
+    validos: set[str] = set()
+    for num, la, lo in puntos:
+        dist = haversine_km(la, lo, med_lat, med_lng)
+        if dist <= max_radius_km:
+            validos.add(num)
+        else:
+            log.warning(
+                "Discarding cross-municipality spatial outlier %s (%.1f km from municipal median)",
+                num,
+                dist,
+            )
+    return validos
 
 
 def ruta_json_municipio(output_dir: Path, estado: str, municipio: str) -> Path:
@@ -63,26 +117,30 @@ def cargar_ubicaciones_gasolineras(
     estado: str | None = None,
     municipio: str | None = None,
     parquet_path: Path = UBICACIONES_GASOLINERAS_PARQUET_PATH,
+    por_permiso_global: bool = True,
 ) -> dict[str, dict[str, float]]:
     """
-    Loads validated Mexico station coordinates keyed by CRE permit (`numero`) from Parquet.
-    Optionally filters by `(estado, municipio)` using Arrow pushdown predicates.
+    Loads validated Mexico station coordinates keyed by canonical permit (`numero`).
+    By default (`por_permiso_global=True`), loads all permits so official XML permits
+    not yet tagged with `(estado, municipio)` in the seed still match by permit ID.
     """
     tabla = pq.read_table(
         parquet_path,
         columns=["numero", "estado", "municipio", "latitud", "longitud"],
     )
-    if estado:
-        tabla = tabla.filter(pc.equal(tabla["estado"], estado.strip().lower()))
-    if municipio:
-        tabla = tabla.filter(pc.equal(tabla["municipio"], municipio.strip().lower()))
+    if not por_permiso_global:
+        if estado:
+            tabla = tabla.filter(pc.equal(tabla["estado"], estado.strip().lower()))
+        if municipio:
+            tabla = tabla.filter(pc.equal(tabla["municipio"], municipio.strip().lower()))
 
     resultado: dict[str, dict[str, float]] = {}
     for row in tabla.to_pylist():
         lat = row.get("latitud")
         lng = row.get("longitud")
-        if es_coordenada_valida_mx(lat, lng):
-            resultado[str(row["numero"]).strip()] = {
+        permiso = normalizar_permiso(row.get("numero"))
+        if permiso and es_coordenada_valida_mx(lat, lng):
+            resultado[permiso] = {
                 "latitud": float(lat),
                 "longitud": float(lng),
             }
@@ -105,11 +163,13 @@ def cargar_ubicaciones_agrupadas(
     for row in tabla.to_pylist():
         lat = row.get("latitud")
         lng = row.get("longitud")
-        est = str(row["estado"]).strip().lower()
-        mun = str(row["municipio"]).strip().lower()
-        pares.add((est, mun))
-        if es_coordenada_valida_mx(lat, lng):
-            coords_por_permiso[str(row["numero"]).strip()] = {
+        est = str(row.get("estado") or "").strip().lower()
+        mun = str(row.get("municipio") or "").strip().lower()
+        if est and mun:
+            pares.add((est, mun))
+        permiso = normalizar_permiso(row.get("numero"))
+        if permiso and es_coordenada_valida_mx(lat, lng):
+            coords_por_permiso[permiso] = {
                 "latitud": float(lat),
                 "longitud": float(lng),
             }
@@ -119,15 +179,34 @@ def cargar_ubicaciones_agrupadas(
 def fusionar_precios_y_ubicaciones(
     precios: list[dict[str, Any]],
     ubicaciones: dict[str, dict[str, float]],
+    filtrar_outliers_espaciales: bool = True,
 ) -> list[dict[str, Any]]:
-    """Attaches validated `latitud` and `longitud` onto CRE price records."""
+    """
+    Attaches validated `latitud` and `longitud` onto CNE price records by permit (`numero`)
+    and strips intra-municipality spatial outliers (>120 km from municipal median) while
+    preserving every station's prices for KPIs, Ranking, and Calculator.
+    """
+    candidatos: list[tuple[str, float, float]] = []
+    for p in precios:
+        num = normalizar_permiso(p["numero"])
+        coords = ubicaciones.get(num)
+        if coords and es_coordenada_valida_mx(coords.get("latitud"), coords.get("longitud")):
+            candidatos.append((num, float(coords["latitud"]), float(coords["longitud"])))
+
+    permisos_coherentes = (
+        filtrar_puntos_coherentes_municipio(candidatos)
+        if filtrar_outliers_espaciales
+        else {num for num, _, _ in candidatos}
+    )
+
     fusionados: list[dict[str, Any]] = []
     for p in precios:
-        coords = ubicaciones.get(p["numero"])
+        num = normalizar_permiso(p["numero"])
+        coords = ubicaciones.get(num) if num in permisos_coherentes else None
         lat = coords["latitud"] if coords else None
         lng = coords["longitud"] if coords else None
         fusionados.append({
-            "numero": p["numero"],
+            "numero": num,
             "nombre": p.get("nombre"),
             "direccion": p.get("direccion"),
             "magna": p.get("magna"),
@@ -159,26 +238,51 @@ def exportar_municipios_bbox(
     parquet_path: Path = UBICACIONES_GASOLINERAS_PARQUET_PATH,
 ) -> Path:
     """
-    Exports `municipios_bbox.json` containing compact per-municipality bounding boxes
-    and centroids so the PWA can auto-select a user's municipality from GPS offline.
-
-    Schema: `{"municipios": [[estado, municipio, minLat, minLng, maxLat, maxLng, cLat, cLng], ...]}`
+    Exports `municipios_bbox.json` containing spatially coherent per-municipality
+    bounding boxes and centroids for instant client-side GPS municipality detection.
+    Also incorporates any generated `output_dir/gasolina/**/*.json` municipalities.
     """
     tabla = pq.read_table(
         parquet_path,
-        columns=["estado", "municipio", "latitud", "longitud"],
+        columns=["numero", "estado", "municipio", "latitud", "longitud"],
     )
-    grupos: dict[tuple[str, str], list[tuple[float, float]]] = {}
+    grupos_raw: dict[tuple[str, str], dict[str, tuple[float, float]]] = {}
     for row in tabla.to_pylist():
         lat = row.get("latitud")
         lng = row.get("longitud")
-        if not es_coordenada_valida_mx(lat, lng):
+        est = str(row.get("estado") or "").strip().lower()
+        mun = str(row.get("municipio") or "").strip().lower()
+        num = normalizar_permiso(row.get("numero"))
+        if not est or not mun or not num or not es_coordenada_valida_mx(lat, lng):
             continue
-        clave = (str(row["estado"]).strip().lower(), str(row["municipio"]).strip().lower())
-        grupos.setdefault(clave, []).append((float(lat), float(lng)))
+        grupos_raw.setdefault((est, mun), {})[num] = (float(lat), float(lng))
+
+    # Enrich with any freshly built CNE municipality JSON files on disk
+    raiz_json = output_dir / "gasolina"
+    if raiz_json.is_dir():
+        for archivo in raiz_json.rglob("*.json"):
+            try:
+                payload = json.loads(archivo.read_text(encoding="utf-8"))
+                est = str(payload.get("estado") or "").strip().lower()
+                mun = str(payload.get("municipio") or "").strip().lower()
+                if not est or not mun:
+                    continue
+                for d in payload.get("datos") or []:
+                    num = normalizar_permiso(d.get("numero"))
+                    lat = d.get("latitud")
+                    lng = d.get("longitud")
+                    if num and es_coordenada_valida_mx(lat, lng):
+                        grupos_raw.setdefault((est, mun), {})[num] = (float(lat), float(lng))
+            except Exception:  # noqa: BLE001
+                continue
 
     items: list[list[Any]] = []
-    for (est, mun), pts in sorted(grupos.items()):
+    for (est, mun), mapa_pts in sorted(grupos_raw.items()):
+        lista = [(num, la, lo) for num, (la, lo) in mapa_pts.items()]
+        validos = filtrar_puntos_coherentes_municipio(lista)
+        pts = [(la, lo) for num, la, lo in lista if num in validos]
+        if not pts:
+            continue
         lats = [p[0] for p in pts]
         lngs = [p[1] for p in pts]
         items.append([
@@ -213,9 +317,7 @@ def exportar_municipio_estatico(
 
     entidad_id, municipio_id = ids
     precios = transform_gas_prices(estado, municipio, entidad_id, municipio_id)
-    ubicaciones = cargar_ubicaciones_gasolineras(
-        estado=estado, municipio=municipio, parquet_path=parquet_path
-    )
+    ubicaciones = cargar_ubicaciones_gasolineras(parquet_path=parquet_path)
     fusionados = fusionar_precios_y_ubicaciones(precios, ubicaciones)
     payload = construir_respuesta_gasolina(fusionados, estado, municipio, fuente="static")
 

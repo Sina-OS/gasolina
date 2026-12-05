@@ -1,4 +1,4 @@
-"""Environment variables and HTTP headers for CNE/CRE fuel scraping."""
+"""Environment variables and HTTP headers for CNE/CRE fuel extraction."""
 import os
 from dotenv import load_dotenv
 
@@ -8,6 +8,12 @@ gasolina_api_rest: str = os.getenv(
     "GASOLINA_API_REST",
     "https://api-reportediario.cne.gob.mx/api/EstacionServicio/Petroliferos",
 ).replace(".cre.gob.mx", ".cne.gob.mx")
+
+# Official CRE / CNE public XML registry of station permits & declared coordinates (Acuerdo A/041/2018)
+cne_places_xml_url: str = os.getenv(
+    "CNE_PLACES_XML_URL",
+    "https://publicacionexterna.azurewebsites.net/publicaciones/places",
+)
 
 gasolineras_ubi: str = os.getenv(
     "GASOLINERAS_UBI",

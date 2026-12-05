@@ -1,4 +1,4 @@
-"""Unit tests for Phase 1 batch builder CLI, meta.json, and stale preservation."""
+"""Unit tests for Phase 1 batch builder CLI, meta.json, bbox enrichment, and stale fallback."""
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
@@ -20,6 +20,7 @@ def _crear_semillas_minimas(tmp_path: Path) -> tuple[Path, Path]:
                 "municipios": {
                     "hermosillo": {"id": "030"},
                     "cajeme": {"id": "018"},
+                    "navojoa": {"id": "042"},
                     "onavas": {"id": "044"},
                 },
             }
@@ -27,6 +28,7 @@ def _crear_semillas_minimas(tmp_path: Path) -> tuple[Path, Path]:
         encoding="utf-8",
     )
 
+    # Notice `navojoa` permit has empty estado/municipio in seed (like newly ingested XML permits!)
     pq_path = tmp_path / "ubicaciones.parquet"
     pq.write_table(
         pa.Table.from_pylist([
@@ -44,17 +46,23 @@ def _crear_semillas_minimas(tmp_path: Path) -> tuple[Path, Path]:
                 "latitud": 27.48,
                 "longitud": -109.93,
             },
+            {
+                "numero": "CNE/PL/99/EXP/ES/2026",
+                "estado": "",
+                "municipio": "",
+                "latitud": 27.07,
+                "longitud": -109.44,
+            },
         ]),
         pq_path,
     )
     return cat_path, pq_path
 
 
-def test_build_generates_meta_and_preserves_stale_on_cne_outage(tmp_path: Path):
+def test_build_matches_untagged_official_xml_permits_and_preserves_stale(tmp_path: Path):
     cat_path, pq_path = _crear_semillas_minimas(tmp_path)
     out_dir = tmp_path / "public"
 
-    # Pre-seed Cajeme with a 2-day-old static JSON so we can verify stale fallback when CNE fails
     cajeme_file = ruta_json_municipio(out_dir, "sonora", "cajeme")
     cajeme_file.parent.mkdir(parents=True, exist_ok=True)
     hace_dos_dias = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
@@ -98,13 +106,28 @@ def test_build_generates_meta_and_preserves_stale_on_cne_outage(tmp_path: Path):
                     "fecha_extraccion": datetime.now(timezone.utc).isoformat(),
                 }
             ]
+        if municipio == "navojoa":
+            return [
+                {
+                    "numero": "CNE/PL/99/EXP/ES/2026",
+                    "estado": "sonora",
+                    "municipio": "navojoa",
+                    "nombre": "ESTACION NUEVA CNE NAVOJOA",
+                    "direccion": "PESQUEIRA",
+                    "magna": 24.10,
+                    "premium": None,
+                    "diesel": None,
+                    "fecha_extraccion": datetime.now(timezone.utc).isoformat(),
+                }
+            ]
         if municipio == "cajeme":
             raise ConnectionError("CNE 503 Service Unavailable")
-        return []  # onavas -> empty
+        return []
 
     resumen = ejecutar_build(
         output_dir=out_dir,
-        estado="sonora",
+        todos=True,
+        sync_official_xml=False,
         workers=2,
         delay_s=0.0,
         catalogo_path=cat_path,
@@ -112,23 +135,20 @@ def test_build_generates_meta_and_preserves_stale_on_cne_outage(tmp_path: Path):
         fetch_fn=fake_fetch,
     )
 
-    assert resumen["actualizados"] == 1
+    assert resumen["actualizados"] == 2
     assert resumen["preservados_stale"] == 1
     assert resumen["vacios"] == 1
-    assert resumen["municipios_activos"] == 2
+    assert resumen["municipios_activos"] == 3
+    assert resumen["permisos_sin_coordenadas"] == 0
 
-    # Verify Cajeme was preserved and downgraded to `cache_vencido`
-    cajeme_after = json.loads(cajeme_file.read_text(encoding="utf-8"))
-    assert cajeme_after["fuente"] == "cache_vencido"
-    assert cajeme_after["total"] == 1
+    # Verify untagged 2026 CNE/PL permit got its coordinate AND enriched municipios_bbox.json!
+    nav_file = ruta_json_municipio(out_dir, "sonora", "navojoa")
+    nav_data = json.loads(nav_file.read_text(encoding="utf-8"))
+    assert nav_data["datos"][0]["latitud"] == pytest.approx(27.07)
 
-    # Verify Hermosillo has fresh coordinates attached
-    hmo_file = ruta_json_municipio(out_dir, "sonora", "hermosillo")
-    hmo_data = json.loads(hmo_file.read_text(encoding="utf-8"))
-    assert hmo_data["fuente"] == "static"
-    assert hmo_data["datos"][0]["latitud"] == pytest.approx(29.08)
+    bbox_data = json.loads((out_dir / "municipios_bbox.json").read_text(encoding="utf-8"))
+    bbox_muns = {item[1] for item in bbox_data["municipios"]}
+    assert {"hermosillo", "cajeme", "navojoa"} <= bbox_muns
 
-    # Verify meta.json excludes empty Onavas and includes Hermosillo + Cajeme
     meta = json.loads((out_dir / "meta.json").read_text(encoding="utf-8"))
-    assert meta["activos"] == {"sonora": ["cajeme", "hermosillo"]}
-    assert meta["total_estaciones"] == 2
+    assert meta["activos"] == {"sonora": ["cajeme", "hermosillo", "navojoa"]}

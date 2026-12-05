@@ -39,7 +39,7 @@ _Free, open-source, 100% serverless Progressive Web App for real-time fuel price
 
 Split from the original `sina` monolith into a dedicated repository, **Gasolina** runs on a **100% serverless architecture**:
 
-- **Zero active backend or database costs:** Scheduled **GitHub Actions** jobs fetch daily official **Magna**, **Premium**, and **Diesel** prices from Mexico's **CNE / CRE** endpoints, join them against **11,022 verified gas station coordinates** stored in compressed Apache Parquet seeds, and publish lightweight static `.json` files to **GitHub Pages**.
+- **Zero active backend or database costs:** Scheduled **GitHub Actions** jobs fetch daily official **Magna**, **Premium**, and **Diesel** prices from Mexico's **CNE / CRE** endpoints, automatically cross-reference **14,963 official government-declared permit coordinates** (`Acuerdo A/041/2018` XML + compressed Apache Parquet seed), and publish lightweight static `.json` files to **GitHub Pages**.
 - **Ultra-Light Installable PWA (~19 KB gzipped):** Built with **Preact**, **Tailwind CSS v4**, and native **Leaflet.js**, drivers can install **Gasolina** directly from Safari (iOS) or Chrome (Android) onto their home screen, auto-detect their municipality with one GPS tap, inspect color-coded price markers, calculate fill-up savings, and browse cached municipalities offline.
 
 > Full architectural details, data contracts, legacy bug fixes, and production criteria live in **[SPEC.md](SPEC.md)**.
@@ -50,8 +50,8 @@ Split from the original `sina` monolith into a dedicated repository, **Gasolina*
 
 | Area | Status | Details |
 | :--- | :--- | :--- |
-| **Static Batch Pipeline CLI** (`gasolina.pipeline.build`) | Ready | Bounded-concurrency CNE fetcher, retry/backoff, outlier & Mexico bounds validation, stale fallback, `meta.json` & `municipios_bbox.json`. |
-| **Coordinate Maintenance CLI** (`gasolina.pipeline.refresh_coords`) | Ready | Scrapes new CRE permits + polite Nominatim geocoding fallback into `ubicaciones_gasolineras.parquet`. |
+| **Static Batch Pipeline CLI** (`gasolina.pipeline.build`) | Ready | Live Official CRE/CNE XML sync (14,963 permits incl. `CNE/PL/...`), CNE price ETL, spatial outlier guard, stale fallback, `meta.json` & `municipios_bbox.json`. |
+| **Official Seed Sync CLI** (`gasolina.pipeline.refresh_coords`) | Ready | Syncs official government XML coordinates + CNE municipal tags + Nominatim fallback into `ubicaciones_gasolineras.parquet`. |
 | **Pure Preact + Native Leaflet UI** (`app/`) | Ready | **~19.1 KB gzipped** main bundle + lazy-loaded `Leaflet` chunk; zero React / router / query library overhead. |
 | **Installable Offline PWA** (`vite-plugin-pwa`) | Ready | `manifest.webmanifest`, maskable + Apple icons, Workbox `StaleWhileRevalidate` JSON caching, offline banner, and 1-tap GPS municipality detection. |
 | **GitHub Actions CI/CD & Cron** (`.github/workflows/`) | Ready | `ci.yml` (Ruff + Pytest + TS + 60 KB bundle gate), `daily-prices.yml` (06:00 MX cron -> GitHub Pages), `refresh-coordinates.yml` (monthly PR). |
@@ -76,7 +76,7 @@ gasolina/
 │       └── styles/                   # Tailwind CSS v4 tokens ("Calypte costae" light & dark theme)
 ├── datos/seeds/                      # Versioned national seeds (~390 KB total)
 │   ├── catalogo_municipios.json      # 32 states & 2,476 municipalities mapped to CNE IDs
-│   └── ubicaciones_gasolineras.parquet # 11,022 verified CRE station coordinates in Mexico (zstd)
+│   └── ubicaciones_gasolineras.parquet # 14,963 official CRE/CNE permit coordinates in Mexico (zstd)
 ├── src/gasolina/
 │   ├── config/                       # Paths, CNE endpoints, America/Mexico_City timezone helpers
 │   ├── scraping/                     # cre_gasolina.py (hardened CNE extractor + BS4 + Nominatim fallback)

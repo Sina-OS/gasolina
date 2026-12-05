@@ -1,4 +1,4 @@
-"""Unit tests for CNE price normalization, outlier filtering, and BS4 scraping."""
+"""Unit tests for CNE price ETL, Official XML parsing, outlier guards, and BS4 scraping."""
 from types import SimpleNamespace
 import pytest
 
@@ -7,15 +7,53 @@ from gasolina.scraping.cre_gasolina import (
     _scrape_station,
     es_coordenada_valida_mx,
     limpiar_precio_mxn,
+    normalizar_permiso,
+    parse_official_places_xml,
     transform_gas_prices,
 )
 
 
+def test_normalizar_permiso():
+    assert normalizar_permiso(" pl / 10156 / exp / es / 2015 \n") == "PL/10156/EXP/ES/2015"
+    assert normalizar_permiso("cne/pl/693/exp/es/2026") == "CNE/PL/693/EXP/ES/2026"
+    assert normalizar_permiso(None) == ""
+
+
+def test_parse_official_places_xml_filters_zero_and_empty_coords():
+    xml_sample = b"""<?xml version="1.0" encoding="utf-8"?>
+    <places>
+      <place place_id="1">
+        <name>FEDERICO LOPEZ LOPEZ</name>
+        <cre_id>pl/10156/exp/es/2015</cre_id>
+        <location><x>-110.8879</x><y>29.17866</y></location>
+      </place>
+      <place place_id="2">
+        <name>ESTACION NUEVA CNE</name>
+        <cre_id>CNE/PL/2/EXP/ES/2025</cre_id>
+        <location><x>-100.8226</x><y>20.54985</y></location>
+      </place>
+      <place place_id="3">
+        <name>AUTOCONSUMO EN CERO</name>
+        <cre_id>PL/11633/EXP/ESA/2015</cre_id>
+        <location><x>0.0</x><y>0.0</y></location>
+      </place>
+      <place place_id="4">
+        <name>PERMISO RECIENTE SIN COORDS</name>
+        <cre_id>CNE/PL/693/EXP/ES/2026</cre_id>
+        <location><x></x><y></y></location>
+      </place>
+    </places>
+    """
+    coords = parse_official_places_xml(xml_sample)
+    assert set(coords.keys()) == {"PL/10156/EXP/ES/2015", "CNE/PL/2/EXP/ES/2025"}
+    assert coords["PL/10156/EXP/ES/2015"] == {"latitud": 29.17866, "longitud": -110.8879}
+
+
 def test_mexico_coordinate_bounds():
-    assert es_coordenada_valida_mx(29.0729, -110.9559) is True   # Hermosillo
-    assert es_coordenada_valida_mx(19.4326, -99.1332) is True    # CDMX
-    assert es_coordenada_valida_mx(2272.49, -355773.1) is False  # Corrupted seed value
-    assert es_coordenada_valida_mx(0.0, 0.0) is False            # Null island
+    assert es_coordenada_valida_mx(29.0729, -110.9559) is True
+    assert es_coordenada_valida_mx(19.4326, -99.1332) is True
+    assert es_coordenada_valida_mx(2272.49, -355773.1) is False
+    assert es_coordenada_valida_mx(0.0, 0.0) is False
     assert es_coordenada_valida_mx(None, -100.0) is False
     assert es_coordenada_valida_mx("nan", -100.0) is False
 
@@ -25,21 +63,20 @@ def test_price_outlier_guard():
     assert limpiar_precio_mxn("25.491") == 25.49
     assert limpiar_precio_mxn(0.0) is None
     assert limpiar_precio_mxn(-22.5) is None
-    assert limpiar_precio_mxn(2399.0) is None  # Missing decimal point typo
+    assert limpiar_precio_mxn(2399.0) is None
     assert limpiar_precio_mxn(None) is None
 
 
-def test_transform_deduplicates_permits_and_handles_unaccented_diesel():
+def test_transform_deduplicates_permits_strips_control_chars_and_handles_unaccented_diesel():
     raw_cne = {
         "Value": [
             {
-                "Numero": "PL/100/EXP/ES/2015 ",
-                "Nombre": "SERVICIO   NORTE",
-                "Direccion": "AV. REFORMA 10",
+                "Numero": "pl / 100 / exp / es / 2015 ",
+                "Nombre": "SERVICIO\x00   NORTE\t",
+                "Direccion": "AV. REFORMA\n 10",
                 "SubProducto": "Regular (menor a 91 octanos)",
                 "PrecioVigente": 23.45,
             },
-            # Same permit with slightly different name/address + unaccented "Diesel"
             {
                 "Numero": "PL/100/EXP/ES/2015",
                 "Nombre": "SERVICIO NORTE S.A.",
@@ -47,7 +84,6 @@ def test_transform_deduplicates_permits_and_handles_unaccented_diesel():
                 "SubProducto": "Diesel Automotriz",
                 "PrecioVigente": 25.10,
             },
-            # Outlier typo on Premium ($2499 instead of $24.99) -> discarded to None, station kept
             {
                 "Numero": "PL/100/EXP/ES/2015",
                 "Nombre": "SERVICIO NORTE",
@@ -55,7 +91,6 @@ def test_transform_deduplicates_permits_and_handles_unaccented_diesel():
                 "SubProducto": "Premium (mayor o igual a 91 octanos)",
                 "PrecioVigente": 2499.0,
             },
-            # Station with ONLY invalid price ($0.0) -> must be dropped completely
             {
                 "Numero": "PL/999/EXP/ES/2020",
                 "Nombre": "ESTACION FANTASMA",
@@ -63,6 +98,7 @@ def test_transform_deduplicates_permits_and_handles_unaccented_diesel():
                 "SubProducto": "Diésel",
                 "PrecioVigente": 0.0,
             },
+            "malformed_non_dict_item",
         ]
     }
 
@@ -71,6 +107,7 @@ def test_transform_deduplicates_permits_and_handles_unaccented_diesel():
     st = rows[0]
     assert st["numero"] == "PL/100/EXP/ES/2015"
     assert st["nombre"] == "SERVICIO NORTE"
+    assert st["direccion"] == "AV. REFORMA 10"
     assert st["magna"] == pytest.approx(23.45)
     assert st["diesel"] == pytest.approx(25.10)
     assert st["premium"] is None
@@ -90,7 +127,7 @@ def test_scrape_station_rejects_corrupted_coordinates(monkeypatch):
     """
     good_html = """
     <html><body>
-      <ul><li><strong>Permiso:</strong> PL/10156/EXP/ES/2015</li></ul>
+      <ul><li><strong>Permiso:</strong> pl / 10156 / exp / es / 2015</li></ul>
       <script>map.setView([29.0892, -110.9613], 15);</script>
     </body></html>
     """
