@@ -5,6 +5,7 @@ import { AutocompleteInput, type Opcion } from "@/components/data/AutocompleteIn
 import { KpiRow } from "@/components/data/KpiRow";
 import { RankingTable, type FilaRanking } from "@/components/data/RankingTable";
 import { FreshnessBadge } from "@/components/data/FreshnessBadge";
+import { IconPin } from "@/components/ui/icons";
 import {
   ComingSoonState,
   ErrorState,
@@ -13,12 +14,14 @@ import {
 } from "@/components/ui/States";
 import { useCatalogo } from "@/hooks/useCatalogo";
 import { useJsonQuery } from "@/hooks/useJsonQuery";
-import { useUbicacionSync } from "@/hooks/useUbicacion";
+import { guardarCoordsUsuario, useUbicacionSync } from "@/hooks/useUbicacion";
 import { useUrlParams } from "@/hooks/useUrlParams";
+import { obtenerMunicipiosBbox } from "@/lib/api/catalogo";
 import { ApiError } from "@/lib/api/client";
 import { obtenerGasolina } from "@/lib/api/gasolina";
 import { capitalizar, formatearPesos } from "@/lib/format";
 import { distKm } from "@/lib/geo";
+import { resolverMunicipioPorGps } from "@/lib/geoMunicipio";
 import { categorizar, type Categoria } from "@/lib/precios";
 import type { EstacionGasolina, TipoCombustible } from "@/lib/types";
 
@@ -41,7 +44,6 @@ interface StationMapProps {
   onFijarPunto: (lat: number, lng: number) => void;
 }
 
-/** Lazy-loads Leaflet only when a municipality with map markers is rendered. */
 function LazyStationMap(props: StationMapProps) {
   const [MapComp, setMapComp] = useState<FunctionComponent<StationMapProps> | null>(null);
 
@@ -72,10 +74,60 @@ export default function GasolinaPage() {
   const catalogo = catalogoData?.estados;
   const [st, dispatch] = useGasolinaState();
 
-  // Clear station selection on municipality change while preserving fuel, calc & GPS pin
+  const [detectandoGps, setDetectandoGps] = useState(false);
+  const [avisoGpsMun, setAvisoGpsMun] = useState<string | null>(null);
+
   useEffect(() => {
     dispatch({ type: "CHANGE_MUNICIPIO" });
   }, [estadoSel, munSel, dispatch]);
+
+  useEffect(() => {
+    if (!avisoGpsMun) return;
+    const t = window.setTimeout(() => setAvisoGpsMun(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [avisoGpsMun]);
+
+  const detectarMunicipioPorGps = useCallback(() => {
+    if (!navigator.geolocation) {
+      setAvisoGpsMun("Tu navegador no soporta geolocalización.");
+      return;
+    }
+    setDetectandoGps(true);
+    setAvisoGpsMun(null);
+
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const { latitude: lat, longitude: lng } = pos.coords;
+        guardarCoordsUsuario(lat, lng);
+        dispatch({ type: "SET_PUNTO", punto: { lat, lng, manual: false } });
+        try {
+          const bboxRes = await obtenerMunicipiosBbox();
+          const encontrado = resolverMunicipioPorGps(
+            lat,
+            lng,
+            bboxRes.municipios,
+            catalogo,
+          );
+          if (encontrado) {
+            setParams({ estado: encontrado.estado, municipio: encontrado.municipio });
+          } else {
+            setAvisoGpsMun(
+              "No encontramos un municipio cercano en México. Elígelo manualmente.",
+            );
+          }
+        } catch {
+          setAvisoGpsMun("No se pudo cargar el índice geográfico. Elige tu estado arriba.");
+        } finally {
+          setDetectandoGps(false);
+        }
+      },
+      () => {
+        setDetectandoGps(false);
+        setAvisoGpsMun("Permiso de ubicación denegado o sin señal GPS.");
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
+    );
+  }, [catalogo, dispatch, setParams]);
 
   const onSelectEstacion = useCallback(
     (n: string) => dispatch({ type: "SELECT", numero: n }),
@@ -107,7 +159,6 @@ export default function GasolinaPage() {
     [catalogo, estadoSel],
   );
 
-  // All stations reported by CNE (never drop unmapped stations from KPIs, Ranking, or Calculator)
   const todasEstaciones = useMemo(() => query.data?.datos ?? [], [query.data]);
 
   const disponibles = useMemo(() => {
@@ -120,7 +171,6 @@ export default function GasolinaPage() {
     return s;
   }, [todasEstaciones]);
 
-  // Auto-switch fuel if the newly chosen municipality doesn't sell the currently selected fuel
   useEffect(() => {
     if (disponibles.size > 0 && !disponibles.has(st.fuel)) {
       const siguiente = FUELS.find((f) => disponibles.has(f));
@@ -141,7 +191,6 @@ export default function GasolinaPage() {
     [estacionesConPrecio, st.fuel],
   );
 
-  // Map markers require valid coordinates
   const marcadores: MarcadorEstacion[] = useMemo(
     () =>
       estacionesConPrecio
@@ -194,7 +243,6 @@ export default function GasolinaPage() {
       ? categorizar(seleccionada[st.fuel] as number, preciosFuel)
       : null;
 
-  // Savings Calculator: works across ALL stations with prices (even those lacking map coordinates)
   const calc = useMemo(() => {
     if (estacionesConPrecio.length === 0) return null;
     const ordenadas = [...estacionesConPrecio].sort(
@@ -262,10 +310,30 @@ export default function GasolinaPage() {
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8">
-      <h1 className="text-3xl md:text-4xl">Gasolina</h1>
-      <p className="mt-1 text-ink-700">
-        Elige tu estado y municipio para comparar precios oficiales por estación.
-      </p>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-3xl md:text-4xl">Gasolina</h1>
+          <p className="mt-1 text-ink-700">
+            Elige tu estado y municipio para comparar precios oficiales por estación.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={detectarMunicipioPorGps}
+          disabled={detectandoGps}
+          className="inline-flex items-center gap-1.5 rounded-full border border-sand-300 bg-surface px-4 py-2 text-sm font-medium text-ink-700 hover:bg-sand-100 disabled:opacity-50"
+        >
+          <IconPin />
+          {detectandoGps ? "Detectando municipio…" : "Detectar mi municipio"}
+        </button>
+      </div>
+
+      {avisoGpsMun && (
+        <p role="status" className="mt-3 rounded-xl bg-sand-100 px-3.5 py-2 text-xs text-ink-700">
+          {avisoGpsMun}
+        </p>
+      )}
 
       <div className="mt-5 grid gap-3 sm:grid-cols-2 md:max-w-xl">
         <AutocompleteInput
@@ -293,7 +361,18 @@ export default function GasolinaPage() {
         {sinUbicacion ? (
           <WelcomeState
             titulo="Elige una ubicación"
-            detalle="Selecciona tu estado y municipio para ver las gasolineras y sus precios en tiempo real."
+            detalle="Selecciona tu estado y municipio arriba, o usa tu ubicación GPS para detectar tu municipio y las estaciones más cercanas."
+            accion={
+              <button
+                type="button"
+                onClick={detectarMunicipioPorGps}
+                disabled={detectandoGps}
+                className="inline-flex items-center gap-2 rounded-full bg-brand-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
+              >
+                <IconPin />
+                {detectandoGps ? "Detectando ubicación…" : "Usar mi ubicación"}
+              </button>
+            }
           />
         ) : query.isLoading ? (
           <div className="space-y-4">

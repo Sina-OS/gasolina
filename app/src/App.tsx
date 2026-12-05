@@ -1,4 +1,6 @@
 import { SinaMark } from "@/components/layout/SinaMark";
+import { InstallPromptButton } from "@/components/pwa/InstallPromptButton";
+import { OfflineBanner } from "@/components/pwa/OfflineBanner";
 import { ThemeToggle } from "@/components/theme/ThemeProvider";
 import GasolinaPage from "@/features/gasolina/GasolinaPage";
 
@@ -12,6 +14,8 @@ export function App() {
         Saltar al contenido
       </a>
 
+      <OfflineBanner />
+
       <header className="glass sticky top-0 z-30 border-b border-sand-200">
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4">
           <div className="flex items-center gap-2.5">
@@ -23,7 +27,10 @@ export function App() {
               Sina-OS
             </span>
           </div>
-          <ThemeToggle />
+          <div className="flex items-center gap-2">
+            <InstallPromptButton />
+            <ThemeToggle />
+          </div>
         </div>
       </header>
 
