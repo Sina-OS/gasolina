@@ -1,6 +1,7 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import type { JSX } from "preact";
+import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 
-import { capitalizar } from "@/lib/format";
+import { capitalizar, normalizarBusqueda } from "@/lib/format";
 
 export interface Opcion {
   value: string;
@@ -11,28 +12,29 @@ interface Props {
   label: string;
   placeholder: string;
   opciones: Opcion[];
-  /** Etiqueta del valor elegido (vacío si nada elegido). */
   valorTexto: string;
   onSelect: (opcion: Opcion) => void;
+  onClear?: () => void;
   disabled?: boolean;
-  /** Mensaje mientras cargan opciones (p. ej. localidades). */
   cargando?: boolean;
 }
 
-// Prioriza coincidencias por prefijo, luego por substring (igual que el JS actual).
 function filtrar(opciones: Opcion[], q: string): Opcion[] {
-  const t = q.toLowerCase().trim();
+  const t = normalizarBusqueda(q);
   if (!t) return opciones;
-  const prefix = opciones.filter((o) => o.label.toLowerCase().startsWith(t));
-  const contains = opciones.filter(
-    (o) => !o.label.toLowerCase().startsWith(t) && o.label.toLowerCase().includes(t),
-  );
+  const prefix: Opcion[] = [];
+  const contains: Opcion[] = [];
+  for (const o of opciones) {
+    const norm = normalizarBusqueda(o.label);
+    if (norm.startsWith(t)) prefix.push(o);
+    else if (norm.includes(t)) contains.push(o);
+  }
   return [...prefix, ...contains];
 }
 
 /**
- * Combobox accesible con autocompletado. Reemplaza el patrón
- * filtrarEstados/renderDrop/abrirDrop del JS actual, con teclado y ARIA.
+ * Accessible combobox with accent-insensitive filtering, blur restoration,
+ * and one-tap clear button for mobile ergonomics.
  */
 export function AutocompleteInput({
   label,
@@ -40,22 +42,27 @@ export function AutocompleteInput({
   opciones,
   valorTexto,
   onSelect,
+  onClear,
   disabled,
   cargando,
 }: Props) {
-  const [texto, setTexto] = useState("");
+  const [texto, setTexto] = useState(valorTexto);
   const [abierto, setAbierto] = useState(false);
   const [resaltado, setResaltado] = useState(0);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const listId = useId();
 
-  // Cuando cambia el valor elegido desde fuera, refleja su etiqueta.
   useEffect(() => {
     setTexto(valorTexto);
   }, [valorTexto]);
 
   const filtradas = useMemo(
-    () => filtrar(opciones, texto === valorTexto ? "" : texto),
+    () =>
+      filtrar(
+        opciones,
+        normalizarBusqueda(texto) === normalizarBusqueda(valorTexto) ? "" : texto,
+      ),
     [opciones, texto, valorTexto],
   );
 
@@ -64,26 +71,37 @@ export function AutocompleteInput({
     const onClick = (e: MouseEvent) => {
       if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
         setAbierto(false);
+        // Restore committed value if user typed partial text without choosing
+        setTexto(valorTexto);
       }
     };
     document.addEventListener("mousedown", onClick);
     return () => document.removeEventListener("mousedown", onClick);
-  }, [abierto]);
+  }, [abierto, valorTexto]);
 
   function elegir(o: Opcion) {
-    onSelect(o);
-    setTexto(o.label);
+    const etiqueta = capitalizar(o.label);
+    setTexto(etiqueta);
     setAbierto(false);
+    onSelect(o);
   }
 
-  function onKey(e: React.KeyboardEvent) {
+  function limpiar() {
+    setTexto("");
+    setResaltado(0);
+    onClear?.();
+    setAbierto(true);
+    inputRef.current?.focus();
+  }
+
+  function onKey(e: JSX.TargetedKeyboardEvent<HTMLInputElement>) {
     if (!abierto && (e.key === "ArrowDown" || e.key === "Enter")) {
       setAbierto(true);
       return;
     }
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      setResaltado((i) => Math.min(i + 1, filtradas.length - 1));
+      setResaltado((i) => Math.min(i + 1, Math.max(filtradas.length - 1, 0)));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       setResaltado((i) => Math.max(i - 1, 0));
@@ -92,33 +110,49 @@ export function AutocompleteInput({
       if (filtradas[resaltado]) elegir(filtradas[resaltado]);
     } else if (e.key === "Escape") {
       setAbierto(false);
+      setTexto(valorTexto);
     }
   }
+
+  const mostrarLimpiar = !disabled && (texto.length > 0 || valorTexto.length > 0) && !!onClear;
 
   return (
     <div ref={wrapRef} className="relative">
       <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-ink-500">
         {label}
       </label>
-      <input
-        role="combobox"
-        aria-expanded={abierto}
-        aria-controls={listId}
-        aria-autocomplete="list"
-        autoComplete="off"
-        spellCheck={false}
-        disabled={disabled}
-        value={texto}
-        placeholder={placeholder}
-        onChange={(e) => {
-          setTexto(e.target.value);
-          setAbierto(true);
-          setResaltado(0);
-        }}
-        onFocus={() => setAbierto(true)}
-        onKeyDown={onKey}
-        className="w-full rounded-xl border border-sand-300 bg-surface px-4 py-2.5 text-ink-900 placeholder:text-ink-500/60 disabled:cursor-not-allowed disabled:bg-sand-100 disabled:text-ink-500"
-      />
+      <div className="relative">
+        <input
+          ref={inputRef}
+          role="combobox"
+          aria-expanded={abierto}
+          aria-controls={listId}
+          aria-autocomplete="list"
+          autoComplete="off"
+          spellcheck={false}
+          disabled={disabled}
+          value={texto}
+          placeholder={placeholder}
+          onInput={(e) => {
+            setTexto(e.currentTarget.value);
+            setAbierto(true);
+            setResaltado(0);
+          }}
+          onFocus={() => setAbierto(true)}
+          onKeyDown={onKey}
+          className="w-full rounded-xl border border-sand-300 bg-surface py-2.5 pl-4 pr-9 text-ink-900 placeholder:text-ink-500/60 disabled:cursor-not-allowed disabled:bg-sand-100 disabled:text-ink-500"
+        />
+        {mostrarLimpiar && (
+          <button
+            type="button"
+            onClick={limpiar}
+            aria-label={`Limpiar ${label.toLowerCase()}`}
+            className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-ink-500 hover:bg-sand-100 hover:text-ink-900"
+          >
+            ×
+          </button>
+        )}
+      </div>
       {abierto && !disabled && (
         <ul
           id={listId}

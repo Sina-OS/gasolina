@@ -1,8 +1,10 @@
+import type { ComponentChildren } from "preact";
+
 interface PillProps {
   activo: boolean;
   disabled?: boolean;
   onClick: () => void;
-  children: React.ReactNode;
+  children: ComponentChildren;
 }
 
 export function Pill({ activo, disabled, onClick, children }: PillProps) {
@@ -30,7 +32,7 @@ export function PillGroup({
   children,
 }: {
   label?: string;
-  children: React.ReactNode;
+  children: ComponentChildren;
 }) {
   return (
     <div className="flex flex-wrap items-center gap-2">

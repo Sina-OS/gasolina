@@ -7,6 +7,30 @@ export interface CatalogoResponse {
   estados: Record<string, string[]>;
 }
 
+export interface MetaResponse {
+  generado_en: string;
+  total_municipios_activos: number;
+  total_estaciones: number;
+  permisos_sin_coordenadas?: number;
+  activos: Record<string, string[]>;
+}
+
+// [estado, municipio, minLat, minLng, maxLat, maxLng, centerLat, centerLng]
+export type MunicipioBboxTuple = [
+  string,
+  string,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+];
+
+export interface MunicipiosBboxResponse {
+  municipios: MunicipioBboxTuple[];
+}
+
 export interface EstacionGasolina {
   numero: string;
   nombre: string;

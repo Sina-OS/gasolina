@@ -9,7 +9,14 @@ export class ApiError extends Error {
   }
 }
 
-const DATA_BASE = import.meta.env.VITE_DATA_BASE_URL ?? "/data";
+const baseUrl = import.meta.env.BASE_URL || "/";
+const normalizedBase = baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`;
+
+export const APP_BASE = normalizedBase;
+export const DATA_BASE = (import.meta.env.VITE_DATA_BASE_URL ?? `${normalizedBase}data`).replace(
+  /\/+$/,
+  "",
+);
 
 export async function fetchStaticJson<T>(
   path: string,

@@ -1,23 +1,36 @@
 export type Tema = "light" | "dark";
 
-const KEY = "sina.theme";
+const KEY = "gasolina.theme";
 
 export function temaGuardado(): Tema | null {
-  const v = localStorage.getItem(KEY);
-  return v === "light" || v === "dark" ? v : null;
+  try {
+    const v = localStorage.getItem(KEY);
+    return v === "light" || v === "dark" ? v : null;
+  } catch {
+    return null;
+  }
 }
 
 export function temaInicial(): Tema {
-  return (
-    temaGuardado() ??
-    (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")
-  );
+  const guardado = temaGuardado();
+  if (guardado) return guardado;
+  try {
+    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  } catch {
+    return "light";
+  }
 }
 
 export function aplicarTema(t: Tema): void {
-  document.documentElement.classList.toggle("dark", t === "dark");
+  if (typeof document !== "undefined") {
+    document.documentElement.classList.toggle("dark", t === "dark");
+  }
 }
 
 export function guardarTema(t: Tema): void {
-  localStorage.setItem(KEY, t);
+  try {
+    localStorage.setItem(KEY, t);
+  } catch {
+    /* Safari Private / storage blocked */
+  }
 }

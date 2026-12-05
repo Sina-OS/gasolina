@@ -1,4 +1,4 @@
-import { useReducer } from "react";
+import { useReducer } from "preact/hooks";
 
 import type { Categoria } from "@/lib/precios";
 import type { TipoCombustible } from "@/lib/types";
@@ -17,8 +17,8 @@ export interface CalcState {
 export interface GasolinaState {
   fuel: TipoCombustible;
   filtroCategoria: Categoria | null;
-  seleccionadoNumero: string | null; // estación en detalle + referencia de la calculadora
-  baseNumero: string | null; // base de comparación de la calculadora
+  seleccionadoNumero: string | null;
+  baseNumero: string | null;
   punto: PuntoUsuario | null;
   modoFijar: boolean;
   calc: CalcState;
@@ -46,12 +46,12 @@ export type Accion =
   | { type: "RESET_BASE" }
   | { type: "SET_CALC_TIPO"; tipo: "litros" | "pesos" }
   | { type: "SET_CALC_MONTO"; monto: number }
+  | { type: "CHANGE_MUNICIPIO" }
   | { type: "RESET" };
 
 function reducer(state: GasolinaState, a: Accion): GasolinaState {
   switch (a.type) {
     case "SET_FUEL":
-      // Cambiar combustible resetea selección y base (igual que el JS actual).
       return { ...state, fuel: a.fuel, seleccionadoNumero: null, baseNumero: null };
     case "TOGGLE_FILTRO":
       return {
@@ -72,7 +72,6 @@ function reducer(state: GasolinaState, a: Accion): GasolinaState {
       return {
         ...state,
         baseNumero: a.numero,
-        // Si la referencia coincide con la nueva base, se limpia (como el original).
         seleccionadoNumero:
           state.seleccionadoNumero === a.numero ? null : state.seleccionadoNumero,
       };
@@ -85,6 +84,16 @@ function reducer(state: GasolinaState, a: Accion): GasolinaState {
       };
     case "SET_CALC_MONTO":
       return { ...state, calc: { ...state.calc, monto: a.monto } };
+    case "CHANGE_MUNICIPIO":
+      // Clears per-municipality station selection & manual pin, keeping fuel, calc & real GPS pin
+      return {
+        ...state,
+        filtroCategoria: null,
+        seleccionadoNumero: null,
+        baseNumero: null,
+        modoFijar: false,
+        punto: state.punto && !state.punto.manual ? state.punto : null,
+      };
     case "RESET":
       return estadoInicial;
     default:

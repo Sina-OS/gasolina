@@ -5,6 +5,13 @@ import GasolinaPage from "@/features/gasolina/GasolinaPage";
 export function App() {
   return (
     <div className="flex min-h-dvh flex-col bg-sand-50">
+      <a
+        href="#contenido"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-brand-600 focus:px-4 focus:py-2 focus:text-white"
+      >
+        Saltar al contenido
+      </a>
+
       <header className="glass sticky top-0 z-30 border-b border-sand-200">
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4">
           <div className="flex items-center gap-2.5">
@@ -25,7 +32,7 @@ export function App() {
       </main>
 
       <footer className="border-t border-sand-200 py-6 text-center text-xs text-ink-500">
-        Open-source Mexican fuel tracker by{" "}
+        Herramienta pública de código abierto por{" "}
         <a
           href="https://github.com/Sina-OS/gasolina"
           target="_blank"
@@ -33,8 +40,8 @@ export function App() {
           className="font-medium text-ink-700 hover:underline"
         >
           Sina-OS
-        </a>
-        . Data sourced from CNE / CRE.
+        </a>{" "}
+        · Datos diarios de CNE / CRE.
       </footer>
     </div>
   );

@@ -1,15 +1,23 @@
 import { defineConfig } from "vite";
 import { fileURLToPath, URL } from "node:url";
-import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
-// Gasolina PWA (Sina-OS) — Transition build.
-// Planned migration in SPEC.md: Preact (@preact/preset-vite) + vite-plugin-pwa + static JSON data.
+// Auto-switches base path between GitHub Pages (`/gasolina/`) and local dev (`/`).
+const base = process.env.GITHUB_PAGES === "true" ? "/gasolina/" : "/";
+
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  base,
+  plugins: [tailwindcss()],
+  esbuild: {
+    jsx: "automatic",
+    jsxImportSource: "preact",
+  },
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),
+      react: "preact/compat",
+      "react-dom": "preact/compat",
+      "react/jsx-runtime": "preact/jsx-runtime",
     },
   },
   server: {
@@ -18,5 +26,14 @@ export default defineConfig({
   build: {
     outDir: "dist",
     sourcemap: false,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes("node_modules/leaflet")) {
+            return "leaflet";
+          }
+        },
+      },
+    },
   },
 });

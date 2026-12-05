@@ -1,6 +1,5 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo } from "react";
-import { useSearchParams } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import type { FunctionComponent } from "preact";
+import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
 
 import { AutocompleteInput, type Opcion } from "@/components/data/AutocompleteInput";
 import { KpiRow } from "@/components/data/KpiRow";
@@ -13,7 +12,9 @@ import {
   WelcomeState,
 } from "@/components/ui/States";
 import { useCatalogo } from "@/hooks/useCatalogo";
+import { useJsonQuery } from "@/hooks/useJsonQuery";
 import { useUbicacionSync } from "@/hooks/useUbicacion";
+import { useUrlParams } from "@/hooks/useUrlParams";
 import { ApiError } from "@/lib/api/client";
 import { obtenerGasolina } from "@/lib/api/gasolina";
 import { capitalizar, formatearPesos } from "@/lib/format";
@@ -26,30 +27,56 @@ import { MapToolbar } from "@/features/gasolina/MapToolbar";
 import { StationDetail } from "@/features/gasolina/StationDetail";
 import { FuelCalculator } from "@/features/gasolina/FuelCalculator";
 import { NearbyList, type Cercana } from "@/features/gasolina/NearbyList";
-import { useGasolinaState } from "@/features/gasolina/useGasolinaState";
+import { useGasolinaState, type PuntoUsuario } from "@/features/gasolina/useGasolinaState";
 import type { MarcadorEstacion } from "@/features/gasolina/StationMap";
 
-const StationMap = lazy(() => import("@/features/gasolina/StationMap"));
+interface StationMapProps {
+  estaciones: MarcadorEstacion[];
+  seleccionadoNumero: string | null;
+  filtroCategoria: Categoria | null;
+  punto: PuntoUsuario | null;
+  modoFijar: boolean;
+  onSelect: (numero: string) => void;
+  onDeselect: () => void;
+  onFijarPunto: (lat: number, lng: number) => void;
+}
+
+/** Lazy-loads Leaflet only when a municipality with map markers is rendered. */
+function LazyStationMap(props: StationMapProps) {
+  const [MapComp, setMapComp] = useState<FunctionComponent<StationMapProps> | null>(null);
+
+  useEffect(() => {
+    let cancelado = false;
+    import("@/features/gasolina/StationMap").then((m) => {
+      if (!cancelado) setMapComp(() => m.default);
+    });
+    return () => {
+      cancelado = true;
+    };
+  }, []);
+
+  if (!MapComp) return <Skeleton className="size-full min-h-[420px]" />;
+  return <MapComp {...props} />;
+}
 
 const FUELS: TipoCombustible[] = ["magna", "premium", "diesel"];
 const CLAVES_UBIC: ("estado" | "municipio")[] = ["estado", "municipio"];
 
 export default function GasolinaPage() {
-  const [params, setParams] = useSearchParams();
+  const [params, setParams] = useUrlParams();
   const estadoSel = params.get("estado") ?? "";
   const munSel = params.get("municipio") ?? "";
 
   useUbicacionSync(CLAVES_UBIC);
-  const { data: catalogo } = useCatalogo();
+  const { data: catalogoData, isLoading: cargandoCatalogo } = useCatalogo();
+  const catalogo = catalogoData?.estados;
   const [st, dispatch] = useGasolinaState();
 
-  // Reinicia el estado de UI al cambiar de ubicación.
+  // Clear station selection on municipality change while preserving fuel, calc & GPS pin
   useEffect(() => {
-    dispatch({ type: "RESET" });
+    dispatch({ type: "CHANGE_MUNICIPIO" });
   }, [estadoSel, munSel, dispatch]);
 
-  // Callbacks estables para el mapa: permiten que los marcadores memoizados
-  // no se re-rendericen en cada render de la página (dispatch es estable).
   const onSelectEstacion = useCallback(
     (n: string) => dispatch({ type: "SELECT", numero: n }),
     [dispatch],
@@ -61,9 +88,9 @@ export default function GasolinaPage() {
     [dispatch],
   );
 
-  const query = useQuery({
-    queryKey: ["gasolina", estadoSel, munSel],
-    queryFn: () => obtenerGasolina(estadoSel, munSel),
+  const query = useJsonQuery({
+    key: `gasolina:${estadoSel}:${munSel}`,
+    fetcher: (signal) => obtenerGasolina(estadoSel, munSel, signal),
     enabled: !!estadoSel && !!munSel,
     staleTime: 5 * 60_000,
   });
@@ -80,27 +107,45 @@ export default function GasolinaPage() {
     [catalogo, estadoSel],
   );
 
-  // ── Derivaciones de datos ──────────────────────────────
-  const estaciones = useMemo(
+  // All stations reported by CNE (never drop unmapped stations from KPIs, Ranking, or Calculator)
+  const todasEstaciones = useMemo(() => query.data?.datos ?? [], [query.data]);
+
+  const disponibles = useMemo(() => {
+    const s = new Set<TipoCombustible>();
+    for (const f of FUELS) {
+      if (todasEstaciones.some((e) => e[f] != null && !Number.isNaN(e[f]!))) {
+        s.add(f);
+      }
+    }
+    return s;
+  }, [todasEstaciones]);
+
+  // Auto-switch fuel if the newly chosen municipality doesn't sell the currently selected fuel
+  useEffect(() => {
+    if (disponibles.size > 0 && !disponibles.has(st.fuel)) {
+      const siguiente = FUELS.find((f) => disponibles.has(f));
+      if (siguiente) dispatch({ type: "SET_FUEL", fuel: siguiente });
+    }
+  }, [disponibles, st.fuel, dispatch]);
+
+  const estacionesConPrecio = useMemo(
     () =>
-      (query.data?.datos ?? []).filter(
-        (e) => e.latitud != null && e.longitud != null,
+      todasEstaciones.filter(
+        (e) => e[st.fuel] != null && !Number.isNaN(e[st.fuel]!),
       ),
-    [query.data],
+    [todasEstaciones, st.fuel],
   );
 
   const preciosFuel = useMemo(
-    () =>
-      estaciones
-        .map((e) => e[st.fuel])
-        .filter((v): v is number => v != null && !Number.isNaN(v)),
-    [estaciones, st.fuel],
+    () => estacionesConPrecio.map((e) => e[st.fuel] as number),
+    [estacionesConPrecio, st.fuel],
   );
 
+  // Map markers require valid coordinates
   const marcadores: MarcadorEstacion[] = useMemo(
     () =>
-      estaciones
-        .filter((e) => e[st.fuel] != null)
+      estacionesConPrecio
+        .filter((e) => e.latitud != null && e.longitud != null)
         .map((e) => ({
           numero: e.numero,
           nombre: e.nombre,
@@ -109,16 +154,8 @@ export default function GasolinaPage() {
           precio: e[st.fuel] as number,
           categoria: categorizar(e[st.fuel] as number, preciosFuel),
         })),
-    [estaciones, st.fuel, preciosFuel],
+    [estacionesConPrecio, st.fuel, preciosFuel],
   );
-
-  const disponibles = useMemo(() => {
-    const s = new Set<TipoCombustible>();
-    for (const f of FUELS) {
-      if (estaciones.some((e) => e[f] != null)) s.add(f);
-    }
-    return s;
-  }, [estaciones]);
 
   const kpis = useMemo(() => {
     if (preciosFuel.length === 0) return null;
@@ -133,20 +170,23 @@ export default function GasolinaPage() {
 
   const ranking: FilaRanking[] = useMemo(
     () =>
-      [...marcadores]
-        .sort((a, b) => a.precio - b.precio)
+      [...estacionesConPrecio]
+        .sort((a, b) => (a[st.fuel] as number) - (b[st.fuel] as number))
         .slice(0, 10)
-        .map((m) => ({
-          id: m.numero,
-          nombre: m.nombre.length > 26 ? m.nombre.slice(0, 24) + "…" : m.nombre,
-          precio: m.precio,
-          categoria: m.categoria,
-        })),
-    [marcadores],
+        .map((e) => {
+          const precio = e[st.fuel] as number;
+          return {
+            id: e.numero,
+            nombre: e.nombre.length > 26 ? `${e.nombre.slice(0, 24)}…` : e.nombre,
+            precio,
+            categoria: categorizar(precio, preciosFuel),
+          };
+        }),
+    [estacionesConPrecio, st.fuel, preciosFuel],
   );
 
   const buscarEstacion = (numero: string | null): EstacionGasolina | null =>
-    numero ? (estaciones.find((e) => e.numero === numero) ?? null) : null;
+    numero ? (todasEstaciones.find((e) => e.numero === numero) ?? null) : null;
 
   const seleccionada = buscarEstacion(st.seleccionadoNumero);
   const seleccionadaCat: Categoria | null =
@@ -154,30 +194,34 @@ export default function GasolinaPage() {
       ? categorizar(seleccionada[st.fuel] as number, preciosFuel)
       : null;
 
-  // Calculadora: base (fijada o más barata) vs referencia (seleccionada o más cara).
+  // Savings Calculator: works across ALL stations with prices (even those lacking map coordinates)
   const calc = useMemo(() => {
-    if (marcadores.length === 0) return null;
-    const ordenadas = [...marcadores].sort((a, b) => a.precio - b.precio);
+    if (estacionesConPrecio.length === 0) return null;
+    const ordenadas = [...estacionesConPrecio].sort(
+      (a, b) => (a[st.fuel] as number) - (b[st.fuel] as number),
+    );
     const barata = ordenadas[0];
     const cara = ordenadas[ordenadas.length - 1];
 
-    const baseM =
-      (st.baseNumero && marcadores.find((m) => m.numero === st.baseNumero)) || barata;
-    const refM =
+    const baseE =
+      (st.baseNumero &&
+        estacionesConPrecio.find((e) => e.numero === st.baseNumero)) ||
+      barata;
+    const refE =
       (st.seleccionadoNumero &&
-        marcadores.find((m) => m.numero === st.seleccionadoNumero)) ||
+        estacionesConPrecio.find((e) => e.numero === st.seleccionadoNumero)) ||
       cara;
 
-    const mismaBaseRef = refM.numero === baseM.numero;
+    const mismaBaseRef = refE.numero === baseE.numero;
     return {
-      baseNombre: baseM.nombre,
-      basePrecio: baseM.precio,
+      baseNombre: baseE.nombre,
+      basePrecio: baseE[st.fuel] as number,
       esBase: !!st.baseNumero,
-      refNombre: mismaBaseRef ? null : refM.nombre,
-      refPrecio: mismaBaseRef ? null : refM.precio,
+      refNombre: mismaBaseRef ? null : refE.nombre,
+      refPrecio: mismaBaseRef ? null : (refE[st.fuel] as number),
       refEsSeleccion: !!st.seleccionadoNumero,
     };
-  }, [marcadores, st.baseNumero, st.seleccionadoNumero]);
+  }, [estacionesConPrecio, st.fuel, st.baseNumero, st.seleccionadoNumero]);
 
   const cercanas: Cercana[] = useMemo(() => {
     if (!st.punto) return [];
@@ -201,7 +245,6 @@ export default function GasolinaPage() {
       ? distKm(st.punto.lat, st.punto.lng, seleccionada.latitud, seleccionada.longitud)
       : null;
 
-  // ── Handlers ───────────────────────────────────────────
   function elegirEstado(o: Opcion) {
     setParams({ estado: o.value });
   }
@@ -211,17 +254,19 @@ export default function GasolinaPage() {
 
   const sinUbicacion = !estadoSel || !munSel;
   const noEncontrado =
-    query.error instanceof ApiError &&
-    (query.error.status === 404 || query.error.status === 400);
+    (query.error instanceof ApiError &&
+      (query.error.status === 404 || query.error.status === 400)) ||
+    (!!query.data && disponibles.size === 0);
+
+  const sinMapaCount = estacionesConPrecio.length - marcadores.length;
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8">
       <h1 className="text-3xl md:text-4xl">Gasolina</h1>
       <p className="mt-1 text-ink-700">
-        Elige tu estado y municipio para comparar precios por estación.
+        Elige tu estado y municipio para comparar precios oficiales por estación.
       </p>
 
-      {/* Selectores en cascada */}
       <div className="mt-5 grid gap-3 sm:grid-cols-2 md:max-w-xl">
         <AutocompleteInput
           label="Estado"
@@ -229,6 +274,8 @@ export default function GasolinaPage() {
           opciones={opcionesEstado}
           valorTexto={estadoSel ? capitalizar(estadoSel) : ""}
           onSelect={elegirEstado}
+          onClear={() => setParams({})}
+          cargando={cargandoCatalogo}
         />
         <AutocompleteInput
           label="Municipio"
@@ -236,7 +283,9 @@ export default function GasolinaPage() {
           opciones={opcionesMunicipio}
           valorTexto={munSel ? capitalizar(munSel) : ""}
           onSelect={elegirMunicipio}
+          onClear={() => setParams({ estado: estadoSel })}
           disabled={!estadoSel}
+          cargando={cargandoCatalogo}
         />
       </div>
 
@@ -244,7 +293,7 @@ export default function GasolinaPage() {
         {sinUbicacion ? (
           <WelcomeState
             titulo="Elige una ubicación"
-            detalle="Selecciona tu estado y municipio para ver las gasolineras y sus precios."
+            detalle="Selecciona tu estado y municipio para ver las gasolineras y sus precios en tiempo real."
           />
         ) : query.isLoading ? (
           <div className="space-y-4">
@@ -258,15 +307,18 @@ export default function GasolinaPage() {
           </div>
         ) : noEncontrado ? (
           <ComingSoonState
-            titulo="Aún no tenemos datos aquí"
-            detalle={`De momento no hay precios de gasolina para ${capitalizar(munSel)}, ${capitalizar(estadoSel)}.`}
+            titulo="Aún no tenemos precios publicados aquí"
+            detalle={`De momento la CNE no reporta precios vigentes para ${capitalizar(
+              munSel,
+            )}, ${capitalizar(estadoSel)}.`}
           />
         ) : query.isError ? (
           <ErrorState
             titulo="No se pudieron cargar los precios"
-            detalle="La fuente puede estar temporalmente fuera de servicio. Intenta de nuevo."
+            detalle="Revisa tu conexión a internet o intenta de nuevo en unos segundos."
             accion={
               <button
+                type="button"
                 onClick={() => query.refetch()}
                 className="rounded-full bg-brand-600 px-5 py-2 text-sm font-semibold text-white hover:bg-brand-700"
               >
@@ -289,23 +341,21 @@ export default function GasolinaPage() {
               <KpiRow
                 items={[
                   { label: "Promedio", valor: kpis ? formatearPesos(kpis.prom) : "—" },
-                  { label: "Mínimo", valor: kpis ? formatearPesos(kpis.min) : "—", tono: "low" },
-                  { label: "Máximo", valor: kpis ? formatearPesos(kpis.max) : "—", tono: "high" },
+                  {
+                    label: "Mínimo",
+                    valor: kpis ? formatearPesos(kpis.min) : "—",
+                    tono: "low",
+                  },
+                  {
+                    label: "Máximo",
+                    valor: kpis ? formatearPesos(kpis.max) : "—",
+                    tono: "high",
+                  },
                   { label: "Estaciones", valor: kpis ? String(kpis.count) : "0" },
                 ]}
               />
 
-              {/*
-                Dashboard de 3 paneles en pantallas anchas:
-                ranking (izq) · mapa (centro, el más grande) · calculadora+detalle (der).
-                Colapsa a 2 columnas en tablet y a 1 en móvil (el mapa va primero).
-              */}
               <div className="grid gap-5 lg:grid-cols-12">
-                {/* Ranking (+ cercanas al fijar punto) — izquierda en desktop,
-                    debajo del mapa en móvil. Al fijar punto, el Top 10 se compacta
-                    (menos filas, scroll interno) para dejar sitio a las cercanas.
-                    content-start evita que las cards se estiren cuando la columna
-                    crece; en pantalla partida (md) se ponen lado a lado. */}
                 <div
                   className={[
                     "order-2 grid content-start gap-5 lg:order-1 lg:col-span-5 lg:grid-cols-1 xl:col-span-3",
@@ -334,7 +384,6 @@ export default function GasolinaPage() {
                   )}
                 </div>
 
-                {/* Mapa — centro, el panel más grande */}
                 <div className="order-1 flex flex-col gap-3 lg:order-2 lg:col-span-7 xl:col-span-6">
                   <MapToolbar
                     filtroCategoria={st.filtroCategoria}
@@ -347,27 +396,25 @@ export default function GasolinaPage() {
                     }
                     onQuitarPunto={() => dispatch({ type: "CLEAR_PUNTO" })}
                   />
-                  {/* flex-1 hace que el mapa llene la columna; como el grid estira
-                      todas las columnas a la más alta, el mapa iguala la altura de
-                      las cartas laterales. min-h evita que se aplaste en móvil. */}
                   <div className="min-h-[420px] flex-1">
-                    <Suspense fallback={<Skeleton className="size-full" />}>
-                      <StationMap
-                        estaciones={marcadores}
-                        seleccionadoNumero={st.seleccionadoNumero}
-                        filtroCategoria={st.filtroCategoria}
-                        punto={st.punto}
-                        modoFijar={st.modoFijar}
-                        onSelect={onSelectEstacion}
-                        onDeselect={onDeselectEstacion}
-                        onFijarPunto={onFijarPunto}
-                      />
-                    </Suspense>
+                    <LazyStationMap
+                      estaciones={marcadores}
+                      seleccionadoNumero={st.seleccionadoNumero}
+                      filtroCategoria={st.filtroCategoria}
+                      punto={st.punto}
+                      modoFijar={st.modoFijar}
+                      onSelect={onSelectEstacion}
+                      onDeselect={onDeselectEstacion}
+                      onFijarPunto={onFijarPunto}
+                    />
                   </div>
+                  {sinMapaCount > 0 && (
+                    <p className="text-right text-xs text-ink-500">
+                      Mapa: {marcadores.length} de {estacionesConPrecio.length} estaciones con coordenadas registradas.
+                    </p>
+                  )}
                 </div>
 
-                {/* Rail derecho — calculadora + detalle.
-                    En tablet ocupa el ancho completo con 2 columnas internas. */}
                 <div className="order-3 grid content-start gap-5 sm:grid-cols-2 lg:col-span-12 xl:col-span-3 xl:grid-cols-1">
                   {calc && (
                     <FuelCalculator
@@ -389,7 +436,9 @@ export default function GasolinaPage() {
                     categoria={seleccionadaCat}
                     fuel={st.fuel}
                     distanciaKm={distanciaSeleccion}
-                    esBase={!!st.seleccionadoNumero && st.baseNumero === st.seleccionadoNumero}
+                    esBase={
+                      !!st.seleccionadoNumero && st.baseNumero === st.seleccionadoNumero
+                    }
                     onFijarBase={() =>
                       st.seleccionadoNumero &&
                       dispatch({ type: "SET_BASE", numero: st.seleccionadoNumero })

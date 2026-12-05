@@ -1,6 +1,5 @@
 import { formatearPesos } from "@/lib/format";
 
-/** Flecha de sentido: hacia abajo = gastas menos (favorable); hacia arriba = gastas más. */
 function FlechaSentido({ favorable }: { favorable: boolean }) {
   return (
     <svg viewBox="0 0 16 16" className="size-4 shrink-0" aria-hidden="true">
@@ -24,10 +23,9 @@ interface Props {
 
   baseNombre: string;
   basePrecio: number;
-  esBase: boolean; // true = base fijada por el usuario; false = usa la más barata
+  esBase: boolean;
   onResetBase: () => void;
 
-  // Estación de comparación: la seleccionada por el usuario o la más cara.
   refNombre: string | null;
   refPrecio: number | null;
   refEsSeleccion: boolean;
@@ -50,16 +48,11 @@ export function FuelCalculator({
   const litrosBase = tipo === "litros" ? m : m / basePrecio;
   const costoBase = tipo === "litros" ? m * basePrecio : m;
 
-  // El mensaje vive en la caja de la referencia (estación seleccionada / la más
-  // cara), así que describe a ESA estación respecto a tu base:
-  //   `favorable` = la referencia es más barata → cambiarte a ella te ahorra.
-  // Nunca mostramos números negativos: cambian el verbo (Ahorras ↔ Pagas más) y
-  // el color según el sentido.
   let comp: { costo: string; delta: string; pct: string; favorable: boolean } | null = null;
   if (refPrecio != null && refNombre != null && refPrecio !== basePrecio) {
     if (tipo === "litros") {
       const costoRef = m * refPrecio;
-      const ahorro = costoBase - costoRef; // > 0 → la seleccionada es más barata
+      const ahorro = costoBase - costoRef;
       comp = {
         costo: formatearPesos(costoRef),
         delta: formatearPesos(Math.abs(ahorro)),
@@ -68,7 +61,7 @@ export function FuelCalculator({
       };
     } else {
       const litrosRef = m / refPrecio;
-      const extra = litrosRef - litrosBase; // > 0 → la seleccionada rinde más
+      const extra = litrosRef - litrosBase;
       comp = {
         costo: `${litrosRef.toFixed(2)} L`,
         delta: `${Math.abs(extra).toFixed(2)} L`,
@@ -92,10 +85,18 @@ export function FuelCalculator({
       <h3 className="text-base font-semibold text-ink-900">Calculadora de ahorro</h3>
 
       <div className="mt-3 flex gap-1 rounded-xl bg-sand-100 p-1">
-        <button className={tab(tipo === "litros")} onClick={() => onTipo("litros")}>
+        <button
+          type="button"
+          className={tab(tipo === "litros")}
+          onClick={() => onTipo("litros")}
+        >
           Por litros
         </button>
-        <button className={tab(tipo === "pesos")} onClick={() => onTipo("pesos")}>
+        <button
+          type="button"
+          className={tab(tipo === "pesos")}
+          onClick={() => onTipo("pesos")}
+        >
           Por pesos
         </button>
       </div>
@@ -109,13 +110,12 @@ export function FuelCalculator({
             min={0}
             value={monto || ""}
             placeholder={tipo === "litros" ? "35" : "300"}
-            onChange={(e) => onMonto(parseFloat(e.target.value) || 0)}
+            onInput={(e) => onMonto(parseFloat(e.currentTarget.value) || 0)}
             className="tabular w-full bg-transparent text-ink-900 outline-none"
           />
         </div>
       </label>
 
-      {/* Base */}
       <div className="mt-4 rounded-xl bg-sand-50 p-3">
         <div className="flex items-center justify-between">
           <span className="text-xs font-semibold uppercase tracking-wide text-price-low">
@@ -123,6 +123,7 @@ export function FuelCalculator({
           </span>
           {esBase && (
             <button
+              type="button"
               onClick={onResetBase}
               className="text-xs font-semibold text-ink-500 hover:text-ink-700"
             >
@@ -134,7 +135,6 @@ export function FuelCalculator({
         <p className="truncate text-sm text-ink-500">{baseNombre}</p>
       </div>
 
-      {/* Comparación */}
       {comp && refNombre ? (
         <div className="mt-2 rounded-xl border border-sand-200 p-3">
           <div className="flex items-center justify-between">

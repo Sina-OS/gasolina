@@ -1,7 +1,9 @@
+import type { ComponentChildren } from "preact";
+
 interface EstadoProps {
   titulo: string;
   detalle?: string;
-  accion?: React.ReactNode;
+  accion?: ComponentChildren;
 }
 
 function Contenedor({ titulo, detalle, accion }: EstadoProps) {
@@ -15,17 +17,14 @@ function Contenedor({ titulo, detalle, accion }: EstadoProps) {
   );
 }
 
-/** Bienvenida: aún no se ha elegido ubicación. */
 export function WelcomeState(props: EstadoProps) {
   return <Contenedor {...props} />;
 }
 
-/** Sin datos para la ubicación (404 o total 0). */
 export function ComingSoonState(props: EstadoProps) {
   return <Contenedor {...props} />;
 }
 
-/** Error recuperable. */
 export function ErrorState(props: EstadoProps) {
   return <Contenedor {...props} />;
 }

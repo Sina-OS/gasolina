@@ -7,7 +7,6 @@ import type { EstacionGasolina, TipoCombustible } from "@/lib/types";
 interface Props {
   estacion: EstacionGasolina | null;
   categoria: Categoria | null;
-  /** Combustible activo (pill de arriba): se resalta en el panel de precios. */
   fuel: TipoCombustible;
   distanciaKm: number | null;
   esBase: boolean;
@@ -37,6 +36,8 @@ export function StationDetail({
     );
   }
 
+  const tieneCoords = estacion.latitud != null && estacion.longitud != null;
+
   return (
     <div className="rounded-[var(--radius-card)] border border-sand-200 bg-surface p-5 shadow-[var(--shadow-card)]">
       <div className="flex items-start justify-between gap-2">
@@ -52,13 +53,19 @@ export function StationDetail({
         {categoria && <CategoryBadge categoria={categoria} />}
       </div>
 
-      {distanciaKm != null && (
-        <span className="mt-3 inline-flex items-center rounded-full bg-sand-100 px-2.5 py-1 text-xs font-medium text-ink-700">
-          A {distanciaKm.toFixed(1)} km de tu punto
-        </span>
-      )}
+      <div className="mt-3 flex flex-wrap gap-1.5">
+        {distanciaKm != null && (
+          <span className="inline-flex items-center rounded-full bg-sand-100 px-2.5 py-1 text-xs font-medium text-ink-700">
+            A {distanciaKm.toFixed(1)} km de tu punto
+          </span>
+        )}
+        {!tieneCoords && (
+          <span className="inline-flex items-center rounded-full bg-sand-100 px-2.5 py-1 text-xs font-medium text-ink-500">
+            Sin pin en mapa (solo dirección)
+          </span>
+        )}
+      </div>
 
-      {/* Precios como panel segmentado; el combustible activo se destaca en neutro. */}
       <div className="mt-4 grid grid-cols-3 gap-2">
         {ORDEN_FUEL.map((f) => {
           const activo = f === fuel;
@@ -87,9 +94,9 @@ export function StationDetail({
       </div>
 
       <div className="mt-4 flex flex-wrap gap-2">
-        {estacion.latitud != null && estacion.longitud != null && (
+        {tieneCoords && (
           <a
-            href={urlComoLlegar(estacion.latitud, estacion.longitud)}
+            href={urlComoLlegar(estacion.latitud!, estacion.longitud!)}
             target="_blank"
             rel="noopener noreferrer"
             className="rounded-full bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700"
@@ -98,6 +105,7 @@ export function StationDetail({
           </a>
         )}
         <button
+          type="button"
           onClick={onFijarBase}
           className={[
             "rounded-full border px-4 py-2 text-sm font-semibold",
