@@ -238,6 +238,8 @@ def extract_gas_prices(
     data = response.json()
     if not isinstance(data, dict):
         raise TypeError(f"Unexpected CNE payload type: {type(data).__name__}")
+    if data.get("Success") is False:
+        raise RuntimeError(f"CNE API reported error: {data.get('Errors')}")
     return data
 
 

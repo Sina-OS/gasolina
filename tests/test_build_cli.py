@@ -152,3 +152,21 @@ def test_build_matches_untagged_official_xml_permits_and_preserves_stale(tmp_pat
 
     meta = json.loads((out_dir / "meta.json").read_text(encoding="utf-8"))
     assert meta["activos"] == {"sonora": ["cajeme", "hermosillo", "navojoa"]}
+
+    # Simulate `navojoa`'s only station closing permanently on a later run (CNE returns [])
+    resumen_cierre = ejecutar_build(
+        output_dir=out_dir,
+        estado="sonora",
+        municipio="navojoa",
+        sync_official_xml=False,
+        workers=1,
+        delay_s=0.0,
+        catalogo_path=cat_path,
+        parquet_path=pq_path,
+        fetch_fn=lambda *a: [],
+    )
+    assert resumen_cierre["vacios"] == 1
+    assert not nav_file.exists(), "Retired 0-station municipality JSON must be removed"
+    meta_post = json.loads((out_dir / "meta.json").read_text(encoding="utf-8"))
+    assert meta_post["activos"] == {"sonora": ["cajeme", "hermosillo"]}
+

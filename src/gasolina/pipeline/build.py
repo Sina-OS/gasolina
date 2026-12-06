@@ -259,6 +259,11 @@ def ejecutar_build(
             )
 
         if not precios:
+            # Authoritative empty list from CNE: if the last station in this municipality
+            # closed permanently, remove any leftover cached JSON so ghost stations never linger.
+            if destino.is_file():
+                destino.unlink(missing_ok=True)
+                log.info("Removed retired municipality JSON (0 active CNE stations): %s", destino)
             return ResultadoMunicipio(
                 estado=t.estado,
                 municipio=t.municipio,
