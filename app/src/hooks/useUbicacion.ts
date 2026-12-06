@@ -56,7 +56,11 @@ export function useUbicacionSync(claves: Clave[]): void {
     const merged: Ubicacion = { ...previo };
     for (const k of claves) {
       const v = params.get(k);
-      if (v) merged[k] = v;
+      if (v) {
+        merged[k] = v;
+      } else {
+        delete merged[k];
+      }
     }
     guardar(merged);
   }, [params, claves]);

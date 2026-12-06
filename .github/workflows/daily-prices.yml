@@ -2,8 +2,8 @@ name: Daily Fuel Prices & GitHub Pages Deploy
 
 on:
   schedule:
-    # Daily at 06:00 CST (12:00 UTC) after CNE morning price publication
-    - cron: "0 12 * * *"
+    # Twice daily at 06:00 CST (12:00 UTC) and 14:00 CST (20:00 UTC) to catch morning & afternoon CNE filings
+    - cron: "0 12,20 * * *"
   push:
     branches: ["main"]
   workflow_dispatch:

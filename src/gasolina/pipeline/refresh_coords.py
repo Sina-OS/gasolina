@@ -119,15 +119,24 @@ def refrescar_coordenadas_faltantes(
             )
 
     etiquetas_limpiadas = 0
-    for pts in por_mun.values():
+    por_mun_limpio: dict[tuple[str, str], list[tuple[str, float, float]]] = {}
+    for key_mun, pts in por_mun.items():
         coherentes = filtrar_puntos_coherentes_municipio(pts)
+        por_mun_limpio[key_mun] = [p for p in pts if p[0] in coherentes]
         for num, _, _ in pts:
             if num not in coherentes:
                 actuales[num]["estado"] = ""
                 actuales[num]["municipio"] = ""
                 etiquetas_limpiadas += 1
 
-    # 4. Secondary fallback for permits STILL missing coordinates
+    def _es_coherente_con_municipio(est: str, mun: str, num: str, lat: float, lng: float) -> bool:
+        existentes = por_mun_limpio.get((est, mun), [])
+        if len(existentes) < 2:
+            return True
+        coherentes = filtrar_puntos_coherentes_municipio([*existentes, (num, lat, lng)])
+        return num in coherentes
+
+    # 4. Secondary fallback for permits STILL missing coordinates (guarded by spatial coherence)
     nuevos_fallback = 0
     municipios_visitados = 0
     for (est, mun), pendientes in list(faltantes_por_mun.items())[:max_municipios]:
@@ -135,14 +144,21 @@ def refrescar_coordenadas_faltantes(
         scrapeados = {r["numero"]: r for r in scrape_municipio(est, mun, delay=0.8)}
         for r in scrapeados.values():
             num = normalizar_permiso(r["numero"])
-            if num and num not in actuales and es_coordenada_valida_mx(r["latitud"], r["longitud"]):
+            lat, lng = r["latitud"], r["longitud"]
+            if (
+                num
+                and num not in actuales
+                and es_coordenada_valida_mx(lat, lng)
+                and _es_coherente_con_municipio(est, mun, num, float(lat), float(lng))
+            ):
                 actuales[num] = {
                     "numero": num,
                     "estado": est,
                     "municipio": mun,
-                    "latitud": r["latitud"],
-                    "longitud": r["longitud"],
+                    "latitud": float(lat),
+                    "longitud": float(lng),
                 }
+                por_mun_limpio.setdefault((est, mun), []).append((num, float(lat), float(lng)))
                 nuevos_fallback += 1
 
         if usar_nominatim:
@@ -155,7 +171,7 @@ def refrescar_coordenadas_faltantes(
                     continue
                 coords = geocode_address_nominatim(direccion, mun, est)
                 time.sleep(1.1)
-                if coords:
+                if coords and _es_coherente_con_municipio(est, mun, num, coords[0], coords[1]):
                     actuales[num] = {
                         "numero": num,
                         "estado": est,
@@ -163,6 +179,7 @@ def refrescar_coordenadas_faltantes(
                         "latitud": coords[0],
                         "longitud": coords[1],
                     }
+                    por_mun_limpio.setdefault((est, mun), []).append((num, coords[0], coords[1]))
                     nuevos_fallback += 1
 
     if nuevos_xml > 0 or actualizados_xml > 0 or etiquetas_limpiadas > 0 or nuevos_fallback > 0:

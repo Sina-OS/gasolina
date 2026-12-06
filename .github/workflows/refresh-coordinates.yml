@@ -2,22 +2,21 @@ name: Refresh Unmapped Station Coordinates
 
 on:
   schedule:
-    # Monthly on the 1st at 14:00 UTC
-    - cron: "0 14 1 * *"
+    # Weekly on Sundays at 14:00 UTC (08:00 CST) to persist newly built stations
+    - cron: "0 14 * * 0"
   workflow_dispatch:
     inputs:
       max_municipios:
-        description: "Maximum municipalities to scan in one maintenance run"
+        description: "Maximum municipalities to scan for Nominatim fallback in one run"
         required: false
-        default: "40"
+        default: "60"
 
 permissions:
   contents: write
-  pull-requests: write
 
 jobs:
   refresh-seeds:
-    name: Geocode New CRE Permits & Open PR
+    name: Sync Official XML & Geocode New Permits
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -44,24 +43,26 @@ jobs:
         shell: bash
         run: |
           if [ ! -d "datos/public/gasolina" ]; then
-            uv run python -m gasolina.pipeline.build --all --workers 8 --output datos/public
+            uv run python -m gasolina.pipeline.build --all --workers 12 --output datos/public
           fi
 
-      - name: Scrape & geocode unmapped CRE permits
+      - name: Sync official XML & geocode unmapped CNE permits
         env:
-          MAX_MUNS: ${{ inputs.max_municipios || '40' }}
+          MAX_MUNS: ${{ inputs.max_municipios || '60' }}
         run: uv run python -m gasolina.pipeline.refresh_coords --data-dir datos/public --max-municipios "$MAX_MUNS"
 
-      - name: Verify seed integrity & Mexico bounding-box suite
+      - name: Verify seed integrity, Mexico bounds & zero spatial outliers
         run: uv run pytest tests/ -q
 
-      - name: Open Pull Request if Parquet seed changed
-        uses: peter-evans/create-pull-request@v7
-        with:
-          commit-message: "chore(seeds): geocode newly issued CRE station permits"
-          branch: "chore/refresh-station-coordinates"
-          delete-branch: true
-          title: "chore(seeds): refresh coordinates for new CRE permits"
-          body: |
-            Automated maintenance run of `gasolina.pipeline.refresh_coords`.
-            - Verified all coordinates lie strictly within Mexico's geographic bounds (`pytest tests/`).
+      - name: Commit updated Parquet seed if new stations were discovered
+        shell: bash
+        run: |
+          if git diff --quiet datos/seeds/ubicaciones_gasolineras.parquet; then
+            echo "No seed coordinate changes needed."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add datos/seeds/ubicaciones_gasolineras.parquet
+          git commit -m "chore(seeds): sync newly issued CNE/CRE station coordinates"
+          git push origin HEAD:main

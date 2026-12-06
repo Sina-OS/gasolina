@@ -55,13 +55,16 @@ export default defineConfig({
       workbox: {
         globPatterns: ["**/*.{js,css,html,svg,png,woff2}"],
         cleanupOutdatedCaches: true,
+        skipWaiting: true,
+        clientsClaim: true,
         runtimeCaching: [
           {
-            // Static fuel price JSONs + catalog/meta/bbox indexes: serve cached immediately, refresh in background
+            // Static fuel price JSONs + catalog/meta/bbox indexes: fetch fresh when online, fallback to cache offline
             urlPattern: /\/data\/.*\.json$/i,
-            handler: "StaleWhileRevalidate",
+            handler: "NetworkFirst",
             options: {
-              cacheName: "gasolina-static-data-v1",
+              cacheName: "gasolina-static-data-v2",
+              networkTimeoutSeconds: 3,
               expiration: {
                 maxEntries: 80,
                 maxAgeSeconds: 7 * 24 * 60 * 60,

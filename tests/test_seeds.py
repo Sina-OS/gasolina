@@ -10,6 +10,7 @@ from gasolina.config.paths import (
     CATALOGO_MUNICIPIOS_PATH,
     UBICACIONES_GASOLINERAS_PARQUET_PATH,
 )
+from gasolina.pipeline import refresh_coords
 from gasolina.pipeline.seeds import (
     cargar_catalogo_municipios,
     cargar_ubicaciones_gasolineras,
@@ -124,3 +125,72 @@ def test_coordinate_merge_discards_corrupted_coords_and_exports_bbox(tmp_path: P
     bbox_data = json.loads(bbox_file.read_text(encoding="utf-8"))
     assert len(bbox_data["municipios"]) == 1
     assert bbox_data["municipios"][0][:2] == ["sonora", "hermosillo"]
+
+
+def test_refresh_coords_adds_new_station_and_rejects_cross_state_nominatim(
+    tmp_path: Path, monkeypatch
+):
+    pq_path = tmp_path / "ubicaciones.parquet"
+    pq.write_table(
+        pa.Table.from_pylist([
+            {
+                "numero": "PL/1/EXP/ES/2015",
+                "estado": "sonora",
+                "municipio": "hermosillo",
+                "latitud": 29.0800,
+                "longitud": -110.9500,
+            },
+            {
+                "numero": "PL/2/EXP/ES/2015",
+                "estado": "sonora",
+                "municipio": "hermosillo",
+                "latitud": 29.0950,
+                "longitud": -110.9600,
+            },
+        ]),
+        pq_path,
+    )
+
+    data_dir = tmp_path / "public"
+    mun_json = ruta_json_municipio(data_dir, "sonora", "hermosillo")
+    mun_json.parent.mkdir(parents=True, exist_ok=True)
+    mun_json.write_text(
+        json.dumps({
+            "status": "ok",
+            "estado": "sonora",
+            "municipio": "hermosillo",
+            "datos": [
+                {"numero": "PL/1/EXP/ES/2015", "direccion": "BLVD KINO 1"},
+                {"numero": "PL/2/EXP/ES/2015", "direccion": "BLVD KINO 2"},
+                # Newly built 2027 station discovered in CNE prices
+                {"numero": "CNE/PL/777/EXP/ES/2027", "direccion": "BLVD COLOSIO 500"},
+                # Newly built station where Nominatim returns a wrong-state match
+                {"numero": "CNE/PL/888/EXP/ES/2027", "direccion": "AV JUAREZ 10"},
+            ],
+        }),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(refresh_coords, "scrape_municipio", lambda *a, **kw: [])
+    monkeypatch.setattr(refresh_coords.time, "sleep", lambda *a: None)
+    monkeypatch.setattr(
+        refresh_coords,
+        "geocode_address_nominatim",
+        lambda direccion, mun, est: (
+            (29.0880, -110.9550) if "COLOSIO" in direccion else (19.4326, -99.1332)
+        ),
+    )
+
+    res = refresh_coords.refrescar_coordenadas_faltantes(
+        data_dir=data_dir,
+        parquet_path=pq_path,
+        usar_xml_oficial=False,
+        usar_nominatim=True,
+    )
+    assert res["nuevos_fallback"] == 1
+    assert res["total_semilla"] == 3
+
+    saved = {r["numero"]: r for r in pq.read_table(pq_path).to_pylist()}
+    assert "CNE/PL/777/EXP/ES/2027" in saved
+    assert "CNE/PL/888/EXP/ES/2027" not in saved
+
