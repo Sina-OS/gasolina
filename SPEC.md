@@ -32,13 +32,18 @@ To keep this repository clean, maintainable, and resilient:
 ```
 ┌──────────────────────────────────────────────────────────────────────────┐
 │                     GITHUB ACTIONS (Scheduled Cron)                      │
-│               Daily at 06:00 America/Mexico_City (12:00 UTC)             │
+│       4 Daily Cuts: 00:42, 06:42, 12:42, 18:42 America/Mexico_City       │
 │                                                                          │
+│  [Job 1: `build`]                                                        │
 │  1. Restore prior static JSON cache (`actions/cache` for stale fallback) │
 │  2. Sync live Official CRE/CNE `places` XML + `ubicaciones_gasolineras`  │
 │  3. Fetch CNE/CRE prices (`gasolina.pipeline.build`) across 2,476 muns   │
 │  4. Apply 5-layer ETL + spatial outlier guard (<=120 km municipal median)│
-│  5. Emit slug-partitioned JSON + `meta.json` + `municipios_bbox.json`    │
+│  5. Purge retired 0-station municipalities; preserve stale on CNE errors │
+│  6. Build PWA + upload `github-pages` artifact + commit `actions/cache`  │
+│                                                                          │
+│  [Job 2: `deploy` (`needs: build`)]                                      │
+│  7. Verify artifact indexing + atomic `deploy-pages@v5` with retry       │
 └────────────────────────────────────┬─────────────────────────────────────┘
                                      │ Atomic GitHub Pages deploy
                                      ▼
@@ -49,7 +54,7 @@ To keep this repository clean, maintainable, and resilient:
 │  /data/meta.json · /data/catalogo.json · /data/municipios_bbox.json      │
 │  /data/gasolina/<slug_estado>/<slug_municipio>.json (~5–45 KB gzipped)   │
 └────────────────────────────────────┬─────────────────────────────────────┘
-                                     │ HTTPS (Workbox Stale-While-Revalidate)
+                                     │ HTTPS (Workbox NetworkFirst + 3s offline fallback)
                                      ▼
 ┌──────────────────────────────────────────────────────────────────────────┐
 │                  USER DEVICE (iOS / Android / Desktop)                   │
@@ -108,7 +113,7 @@ All static endpoints use deterministic ASCII kebab-case slugs (`slugify("Baja Ca
 
 ### 3.3 Legacy Bugs Identified & Resolved During Migration
 
-During our audit of the legacy `sina` codebase and seeds, 10 defects were identified and permanently fixed:
+During our audit of the legacy `sina` codebase, seeds, and production rollout, 12 defects were identified and permanently fixed:
 1. **Corrupted Seed Coordinate (`PL/20670/EXP/ES/2017` in Delicias, Chihuahua had `lat: 2272.49, lng: -355773.1`):** Cleaned from `ubicaciones_gasolineras.parquet` and guarded with `es_coordenada_valida_mx()` across both seed readers and scrapers so invalid coordinates can never break Leaflet `fitBounds`.
 2. **Broken Selected Marker Halo CSS (`var(--color-price-low)35`):** Replaced invalid hex-alpha concatenation onto CSS custom properties in `StationMap.tsx` with theme-resolved hex palettes so selected markers render crisp glow rings.
 3. **Unmapped Stations Dropped from KPIs, Ranking & Calculator:** Decoupled `todasEstaciones` (price analytics) from `marcadores` (map pins) in `GasolinaPage.tsx` so stations awaiting geocoding still appear in KPIs, Top-10 cheapest rankings, and savings calculations.
@@ -120,6 +125,7 @@ During our audit of the legacy `sina` codebase and seeds, 10 defects were identi
 9. **Autocomplete Case, Accent & Blur Glitches:** Added accent-insensitive search (`"mexico"` -> `"México"`), Spanish preposition-aware title casing (`"Coahuila de Zaragoza"`), blur restoration, and one-tap `×` clear buttons.
 10. **Blocking `window.alert()` Calls & Tooltip HTML Injection:** Replaced `alert()` modals with non-blocking auto-dismissing status notices and HTML-escaped Leaflet tooltip strings.
 11. **Missing 3,941 Official Permits (incl. `CNE/PL/.../2025–2026`) & 224 Cross-State Mislabeled Coordinates:** Integrated automated daily ingestion of the official government XML registry (`publicaciones/places`, Acuerdo A/041/2018), expanding coverage from 11,022 to **14,963** permits and adding a `120 km` intra-municipality Haversine median guard (`filtrar_puntos_coherentes_municipio`) so rogue cross-state pins are suppressed on the map without dropping station prices.
+12. **Scheduled GitHub Pages Artifact Indexing Race (`No artifacts named "github-pages" were found`) & Retired Municipality Ghosts:** Splitting `daily-prices.yml` into two sequential jobs (`build` -> `deploy` with `needs: build`), upgrading to `upload-pages-artifact@v4` + `deploy-pages@v5`, verifying REST artifact indexing prior to deployment with automatic retry, and moving crons off `:00`/`:30` peak minutes (`42 0,6,12,18 * * *`) eliminated Twirp `ArtifactService/ListArtifacts` eventual-consistency races while ensuring `actions/cache` always persists extracted CNE JSONs. Also added automatic cleanup when a municipality's last station closes permanently (`Value: []`) vs. preserving `cache_vencido` on `Success: false` or HTTP errors.
 
 ---
 
@@ -145,21 +151,21 @@ During our audit of the legacy `sina` codebase and seeds, 10 defects were identi
 
 ### Phase 3 — PWA Manifest, Offline Mode & Geolocation UX (`feat/serverless-pwa`) ✅
 - [x] Configure `vite-plugin-pwa` with `manifest.webmanifest`, `192x192` / `512x512` / maskable / Apple touch PNG icons, and Android + iOS Safari install prompt (`InstallPromptButton.tsx`).
-- [x] Configure Workbox `StaleWhileRevalidate` runtime caching for `/data/**/*.json`, `CacheFirst` for viewed OSM tiles, and `OfflineBanner.tsx`.
+- [x] Configure Workbox `NetworkFirst` (`networkTimeoutSeconds: 3`) runtime caching for `/data/**/*.json`, `CacheFirst` for viewed OSM tiles, and `OfflineBanner.tsx`.
 - [x] Generate `/data/municipios_bbox.json` and implement client-side `resolverMunicipioPorGps()` for 1-tap GPS municipality detection right from the welcome screen and header.
 
 ### Phase 4 — CI/CD & Scheduled GitHub Pages Deployment (`feat/serverless-pwa`) ✅
 - [x] Create `.github/workflows/ci.yml`: runs `ruff`, `pytest`, TypeScript check, Vite PWA build, and enforces the `< 60 KB` gzipped bundle budget on every PR.
-- [x] Create `.github/workflows/daily-prices.yml`: runs daily at `12:00 UTC` (06:00 Mexico City) + `workflow_dispatch`, restores prior cache for stale fallback, builds static `/data` + Preact PWA, and deploys atomically to GitHub Pages.
-- [x] Create `.github/workflows/refresh-coordinates.yml`: monthly/manual workflow to geocode newly issued CRE permits and open an automated PR updating `ubicaciones_gasolineras.parquet`.
+- [x] Create `.github/workflows/daily-prices.yml`: runs every 6 hours (`00:42`, `06:42`, `12:42`, `18:42` CST) + `push` + `workflow_dispatch`, decouples `build` (CNE extraction + `actions/cache` + `upload-pages-artifact@v4`) from `deploy` (`needs: build` + artifact indexing verification + `deploy-pages@v5` with retry).
+- [x] Create `.github/workflows/refresh-coordinates.yml`: weekly Sunday (`14:23 UTC`) workflow to sync official XML permits, geocode unmapped CNE stations with 120 km spatial guards, verify `pytest`, and auto-commit `ubicaciones_gasolineras.parquet` to `main`.
 
 ---
 
 ## 5. Production Readiness Checklist (v1.0)
 
 - [x] Zero server/database runtime dependencies (100% static + GitHub Pages ready).
-- [x] Automated daily GitHub Actions cron + monthly coordinate maintenance PR workflow.
+- [x] Automated 6-hourly GitHub Actions CNE sync + weekly coordinate seed auto-sync workflow.
 - [x] Main Preact PWA bundle **19.1 KB gzipped** (< 60 KB budget) with lazy-loaded Leaflet chunk.
 - [x] Standalone installable PWA on iOS (Safari) and Android (Chrome) with offline JSON & app-shell caching.
 - [x] Automated `ruff` + `pytest` + TypeScript + Vite build suite 100% green.
-- [ ] Merge `transition-to-Sina` / `feat/serverless-pwa` into `main` and enable **Settings -> Pages -> Source: GitHub Actions** in the `Sina-OS/gasolina` repository settings.
+- [x] Merged into `main` and deployed live at **`https://sina-os.github.io/gasolina/`**.

@@ -65,7 +65,14 @@ def refrescar_coordenadas_faltantes(
 
     # 1. Sync from Official Government CRE/CNE XML registry
     if usar_xml_oficial:
-        oficiales = fetch_official_places_coords()
+        try:
+            oficiales = fetch_official_places_coords()
+        except Exception as exc:  # noqa: BLE001
+            log.warning(
+                "Official XML registry temporarily unavailable (%s); continuing with Parquet seed.",
+                exc,
+            )
+            oficiales = {}
         for num, coords in oficiales.items():
             if num in actuales:
                 if (

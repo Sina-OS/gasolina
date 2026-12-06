@@ -7,6 +7,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from gasolina.config.paths import (
+    BASE_DIR,
     CATALOGO_MUNICIPIOS_PATH,
     UBICACIONES_GASOLINERAS_PARQUET_PATH,
 )
@@ -193,4 +194,44 @@ def test_refresh_coords_adds_new_station_and_rejects_cross_state_nominatim(
     saved = {r["numero"]: r for r in pq.read_table(pq_path).to_pylist()}
     assert "CNE/PL/777/EXP/ES/2027" in saved
     assert "CNE/PL/888/EXP/ES/2027" not in saved
+
+
+def test_refresh_coords_survives_official_xml_outage(tmp_path: Path, monkeypatch):
+    pq_path = tmp_path / "ubicaciones.parquet"
+    pq.write_table(
+        pa.Table.from_pylist([
+            {
+                "numero": "PL/10156/EXP/ES/2015",
+                "estado": "sonora",
+                "municipio": "hermosillo",
+                "latitud": 29.17866,
+                "longitud": -110.8879,
+            }
+        ]),
+        pq_path,
+    )
+
+    def _boom():
+        raise ConnectionError("Azure XML endpoint 503")
+
+    monkeypatch.setattr(refresh_coords, "fetch_official_places_coords", _boom)
+    res = refresh_coords.refrescar_coordenadas_faltantes(
+        data_dir=tmp_path / "empty_public",
+        parquet_path=pq_path,
+        usar_xml_oficial=True,
+        usar_nominatim=False,
+    )
+    assert res["total_semilla"] == 1
+    assert res["nuevos_xml_oficial"] == 0
+
+
+def test_daily_prices_workflow_decouples_build_and_deploy_jobs():
+    wf_path = BASE_DIR / ".github" / "workflows" / "daily-prices.yml"
+    content = wf_path.read_text(encoding="utf-8")
+    assert "  build:\n" in content
+    assert "  deploy:\n" in content
+    assert "needs: build" in content
+    assert "actions/upload-pages-artifact@v4" in content
+    assert "actions/deploy-pages@v5" in content
+
 

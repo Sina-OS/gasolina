@@ -2,8 +2,8 @@ name: Refresh Unmapped Station Coordinates
 
 on:
   schedule:
-    # Weekly on Sundays at 14:00 UTC (08:00 CST) to persist newly built stations
-    - cron: "0 14 * * 0"
+    # Weekly on Sundays at 14:23 UTC (08:23 CST, off-peak minute) to persist newly built stations
+    - cron: "23 14 * * 0"
   workflow_dispatch:
     inputs:
       max_municipios:

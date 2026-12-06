@@ -2,8 +2,9 @@ name: Daily Fuel Prices & GitHub Pages Deploy
 
 on:
   schedule:
-    # Every 6 hours aligned to Mexico operational cuts: 00:30, 06:30, 12:30, and 18:30 CST
-    - cron: "30 0,6,12,18 * * *"
+    # Every 6 hours at off-peak minute :42 to avoid GitHub cron queue congestion
+    # Runs at 00:42, 06:42, 12:42, and 18:42 CST (America/Mexico_City)
+    - cron: "42 0,6,12,18 * * *"
   push:
     branches: ["main"]
   workflow_dispatch:
@@ -15,20 +16,15 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: "pages-deploy"
   cancel-in-progress: false
 
 jobs:
-  build-and-deploy:
-    name: Generate Static Prices & Deploy PWA
+  build:
+    name: Generate Static Prices & Assemble PWA
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
 
@@ -84,10 +80,49 @@ jobs:
         uses: actions/configure-pages@v5
 
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v4
         with:
           path: app/dist
 
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url }}
+    steps:
+      - name: Verify github-pages artifact is indexed
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          API_URL="https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts"
+          for attempt in $(seq 1 10); do
+            RESP=$(curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" "$API_URL" || true)
+            if echo "$RESP" | grep -q '"name"[[:space:]]*:[[:space:]]*"github-pages"'; then
+              echo "Artifact 'github-pages' confirmed indexed on attempt ${attempt}."
+              exit 0
+            fi
+            echo "Waiting for artifact indexing (attempt ${attempt}/10)..."
+            sleep 3
+          done
+          echo "::warning::Artifact REST lookup did not confirm indexing within 30s; proceeding to deploy-pages."
+
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        continue-on-error: true
+        uses: actions/deploy-pages@v5
+
+      - name: Backoff before retry on transient Pages API lag
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 10
+
+      - name: Retry GitHub Pages deployment
+        id: deployment_retry
+        if: steps.deployment.outcome == 'failure'
+        uses: actions/deploy-pages@v5

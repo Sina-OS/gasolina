@@ -53,8 +53,8 @@ Split from the original `sina` monolith into a dedicated repository, **Gasolina*
 | **Static Batch Pipeline CLI** (`gasolina.pipeline.build`) | Ready | Live Official CRE/CNE XML sync (14,963 permits incl. `CNE/PL/...`), CNE price ETL, spatial outlier guard, stale fallback, `meta.json` & `municipios_bbox.json`. |
 | **Official Seed Sync CLI** (`gasolina.pipeline.refresh_coords`) | Ready | Syncs official government XML coordinates + CNE municipal tags + Nominatim fallback into `ubicaciones_gasolineras.parquet`. |
 | **Pure Preact + Native Leaflet UI** (`app/`) | Ready | **~19.1 KB gzipped** main bundle + lazy-loaded `Leaflet` chunk; zero React / router / query library overhead. |
-| **Installable Offline PWA** (`vite-plugin-pwa`) | Ready | `manifest.webmanifest`, maskable + Apple icons, Workbox `StaleWhileRevalidate` JSON caching, offline banner, and 1-tap GPS municipality detection. |
-| **GitHub Actions CI/CD & Cron** (`.github/workflows/`) | Ready | `ci.yml` (Ruff + Pytest + TS + 60 KB bundle gate), `daily-prices.yml` (06:00 MX cron -> GitHub Pages), `refresh-coordinates.yml` (monthly PR). |
+| **Installable Offline PWA** (`vite-plugin-pwa`) | Live | `manifest.webmanifest`, maskable + Apple icons, Workbox `NetworkFirst` (3s timeout) JSON caching, offline banner, and 1-tap GPS municipality detection. |
+| **GitHub Actions CI/CD & Cron** (`.github/workflows/`) | Live | `ci.yml` (Ruff + Pytest + TS + 60 KB bundle gate), `daily-prices.yml` (4 daily CNE cuts -> decoupled `build` + `deploy` to GitHub Pages), `refresh-coordinates.yml` (weekly Sunday seed sync). |
 
 ---
 
@@ -64,8 +64,8 @@ Split from the original `sina` monolith into a dedicated repository, **Gasolina*
 gasolina/
 ├── .github/workflows/
 │   ├── ci.yml                        # PR & push gate: Ruff + Pytest + TS + 60 KB bundle check
-│   ├── daily-prices.yml              # Daily 06:00 MX cron -> static JSON + GitHub Pages deploy
-│   └── refresh-coordinates.yml       # Monthly geocoding PR for newly issued CRE permits
+│   ├── daily-prices.yml              # Every 6h (00:42/06:42/12:42/18:42 MX) -> decoupled build + Pages deploy
+│   └── refresh-coordinates.yml       # Weekly Sunday auto-sync of new CNE/CRE permits into Parquet seed
 ├── app/                              # Pure Preact + Vite + Tailwind CSS v4 + Leaflet PWA
 │   ├── public/                       # SVG mark, 192/512/maskable PWA icons, Apple touch icon
 │   └── src/
