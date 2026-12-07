@@ -40,7 +40,7 @@ _Free, open-source, 100% serverless Progressive Web App for real-time fuel price
 Split from the original `sina` monolith into a dedicated repository, **Gasolina** runs on a **100% serverless architecture**:
 
 - **Zero active backend or database costs:** Scheduled **GitHub Actions** jobs fetch daily official **Magna**, **Premium**, and **Diesel** prices from Mexico's **CNE / CRE** endpoints, automatically cross-reference **14,963 official government-declared permit coordinates** (`Acuerdo A/041/2018` XML + compressed Apache Parquet seed), and publish lightweight static `.json` files to **GitHub Pages**.
-- **Ultra-Light Installable PWA (~19 KB gzipped):** Built with **Preact**, **Tailwind CSS v4**, and native **Leaflet.js**, drivers can install **Gasolina** directly from Safari (iOS) or Chrome (Android) onto their home screen, auto-detect their municipality with one GPS tap, inspect color-coded price markers, calculate fill-up savings, and browse cached municipalities offline.
+- **Ultra-Light Installable PWA (~24 KB gzipped):** Built with **Preact**, **Tailwind CSS v4**, and native **Leaflet.js**, drivers can install **Gasolina** directly from Safari (iOS) or Chrome (Android) onto their home screen, search any Mexican municipality in one tap, inspect live price capsules (`$22.89 ★`) and the municipal price spectrum gauge, swipe through top stations on an Apple Maps-style bottom sheet, calculate fill-up & monthly savings, and launch routes in **Google Maps, Waze, or Apple Maps**.
 
 > Full architectural details, data contracts, legacy bug fixes, and production criteria live in **[SPEC.md](SPEC.md)**.
 
@@ -52,7 +52,7 @@ Split from the original `sina` monolith into a dedicated repository, **Gasolina*
 | :--- | :--- | :--- |
 | **Static Batch Pipeline CLI** (`gasolina.pipeline.build`) | Ready | Live Official CRE/CNE XML sync (14,963 permits incl. `CNE/PL/...`), CNE price ETL, spatial outlier guard, stale fallback, `meta.json` & `municipios_bbox.json`. |
 | **Official Seed Sync CLI** (`gasolina.pipeline.refresh_coords`) | Ready | Syncs official government XML coordinates + CNE municipal tags + Nominatim fallback into `ubicaciones_gasolineras.parquet`. |
-| **Pure Preact + Native Leaflet UI** (`app/`) | Ready | **~19.1 KB gzipped** main bundle + lazy-loaded `Leaflet` chunk; zero React / router / query library overhead. |
+| **Pure Preact + Native Leaflet UI** (`app/`) | Live | **~24.3 KB gzipped** main bundle + lazy-loaded `Leaflet` chunk; Split Web workspace + Mobile Map/Sheet carousel, price capsules, and spectrum gauge. |
 | **Installable Offline PWA** (`vite-plugin-pwa`) | Live | `manifest.webmanifest`, maskable + Apple icons, Workbox `NetworkFirst` (3s timeout) JSON caching, offline banner, and 1-tap GPS municipality detection. |
 | **GitHub Actions CI/CD & Cron** (`.github/workflows/`) | Live | `ci.yml` (Ruff + Pytest + TS + 60 KB bundle gate), `daily-prices.yml` (4 daily CNE cuts -> decoupled `build` + `deploy` to GitHub Pages), `refresh-coordinates.yml` (weekly Sunday seed sync). |
 
@@ -69,9 +69,9 @@ gasolina/
 ├── app/                              # Pure Preact + Vite + Tailwind CSS v4 + Leaflet PWA
 │   ├── public/                       # SVG mark, 192/512/maskable PWA icons, Apple touch icon
 │   └── src/
-│       ├── components/               # Accessible combobox, KPI cards, ranking table, PWA banner & install CTA
-│       ├── features/gasolina/        # GasolinaPage, native L.map StationMap, FuelCalculator, NearbyList
-│       ├── hooks/                    # Lightweight URL search params, cached JSON query & catalog hooks
+│       ├── components/               # Category & freshness badges, theme toggle, PWA banner & install CTA
+│       ├── features/gasolina/        # Split Web + Mobile Sheet UI, LocationPickerModal, PriceSpectrum, StationMap, RouteLinks
+│       ├── hooks/                    # URL search params, recent locations, cached JSON query & catalog hooks
 │       ├── lib/                      # Haversine math, GPS bbox resolver, MAD price quantiles, static client
 │       └── styles/                   # Tailwind CSS v4 tokens ("Calypte costae" light & dark theme)
 ├── datos/seeds/                      # Versioned national seeds (~390 KB total)
