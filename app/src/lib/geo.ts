@@ -15,3 +15,35 @@ export function distKm(la1: number, lo1: number, la2: number, lo2: number): numb
 export function urlComoLlegar(lat: number, lng: number): string {
   return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
 }
+
+export interface RutaApp {
+  id: "google" | "waze" | "apple";
+  label: string;
+  shortLabel: string;
+  href: string;
+}
+
+/** Universal navigation links for Google Maps, Waze, and Apple Maps. */
+export function urlsNavegacion(lat: number, lng: number, nombre?: string): RutaApp[] {
+  const qName = nombre ? `&q=${encodeURIComponent(nombre)}` : "";
+  return [
+    {
+      id: "google",
+      label: "Google Maps",
+      shortLabel: "Google",
+      href: `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`,
+    },
+    {
+      id: "waze",
+      label: "Waze",
+      shortLabel: "Waze",
+      href: `https://waze.com/ul?ll=${lat},${lng}&navigate=yes`,
+    },
+    {
+      id: "apple",
+      label: "Apple Maps",
+      shortLabel: "Apple",
+      href: `https://maps.apple.com/?daddr=${lat},${lng}&dirflg=d${qName}`,
+    },
+  ];
+}
