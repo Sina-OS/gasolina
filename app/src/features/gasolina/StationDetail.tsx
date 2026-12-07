@@ -1,5 +1,6 @@
 import { CategoryBadge } from "@/components/data/CategoryBadge";
-import { IconClose } from "@/components/ui/icons";
+import { SavingsBadge } from "@/components/data/SavingsBadge";
+import { IconClose, IconCompare } from "@/components/ui/icons";
 import { RouteLinks } from "@/features/gasolina/RouteLinks";
 import { formatearPesos } from "@/lib/format";
 import type { Categoria } from "@/lib/precios";
@@ -10,10 +11,11 @@ interface Props {
   categoria: Categoria | null;
   fuel: TipoCombustible;
   distanciaKm: number | null;
-  ahorroTanqueMxn?: number | null;
+  precioMax: number | null;
+  precioProm: number | null;
   litrosRef?: number;
-  esBase: boolean;
-  onFijarBase: () => void;
+  enComparativa: boolean;
+  onToggleComparar: () => void;
   onClose?: () => void;
 }
 
@@ -29,40 +31,47 @@ export function StationDetail({
   categoria,
   fuel,
   distanciaKm,
-  ahorroTanqueMxn,
+  precioMax,
+  precioProm,
   litrosRef = 40,
-  esBase,
-  onFijarBase,
+  enComparativa,
+  onToggleComparar,
   onClose,
 }: Props) {
   if (!estacion) {
     return (
-      <div className="rounded-[var(--radius-card)] border border-dashed border-sand-300 bg-surface/60 p-5 text-center text-sm text-ink-500">
-        Toca una gasolinera en el mapa o el ranking para inspeccionar sus precios y abrir ruta.
+      <div className="rounded-[var(--radius-card)] border border-dashed border-sand-300 bg-surface/60 p-4 text-center text-xs leading-relaxed text-ink-500">
+        Selecciona una gasolinera en el mapa o el ranking para ver sus precios, o elige{" "}
+        <strong>2 o más</strong> con <strong>Comparar</strong> para enfrentarlas mano a mano.
       </div>
     );
   }
 
   const tieneCoords = estacion.latitud != null && estacion.longitud != null;
+  const precioActual = estacion[fuel];
 
   return (
-    <div className="rounded-[var(--radius-card)] border border-sand-200 bg-surface p-4 shadow-[var(--shadow-card)]">
+    <div className="rounded-[var(--radius-card)] border border-sand-200 bg-surface p-3.5 shadow-[var(--shadow-card)] xl:p-4">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1.5">
             {categoria && <CategoryBadge categoria={categoria} />}
             {distanciaKm != null && (
-              <span className="tabular rounded-full bg-sand-100 px-2 py-0.5 text-xs font-medium text-ink-700">
+              <span className="tabular rounded-full bg-sand-100 px-2 py-0.5 text-[11px] font-medium text-ink-700">
                 {distanciaKm.toFixed(1)} km
               </span>
             )}
-            {ahorroTanqueMxn != null && ahorroTanqueMxn > 1 && (
-              <span className="tabular rounded-full bg-price-low/12 px-2 py-0.5 text-xs font-semibold text-price-low">
-                Ahorras {formatearPesos(ahorroTanqueMxn)} ({litrosRef}L)
-              </span>
+            {precioActual != null && precioMax != null && precioProm != null && (
+              <SavingsBadge
+                precioEstacion={precioActual}
+                precioMax={precioMax}
+                precioProm={precioProm}
+                litros={litrosRef}
+                compacto
+              />
             )}
           </div>
-          <h3 className="mt-1.5 truncate text-base font-semibold text-ink-900 sm:text-lg">
+          <h3 className="mt-1.5 truncate text-sm font-semibold text-ink-900 xl:text-base">
             {estacion.nombre || "—"}
           </h3>
           <p className="mt-0.5 line-clamp-2 text-xs text-ink-500">
@@ -74,10 +83,10 @@ export function StationDetail({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Cerrar detalle de estación"
-            className="grid size-8 shrink-0 place-items-center rounded-full border border-sand-200 text-ink-500 hover:bg-sand-100 hover:text-ink-900"
+            aria-label="Deseleccionar estación"
+            className="grid size-7 shrink-0 place-items-center rounded-full border border-sand-200 text-ink-500 hover:bg-sand-100 hover:text-ink-900"
           >
-            <IconClose className="size-4" />
+            <IconClose className="size-3.5" />
           </button>
         )}
       </div>
@@ -90,7 +99,7 @@ export function StationDetail({
             <div
               key={f}
               className={[
-                "rounded-xl px-2 py-2 text-center transition-colors",
+                "rounded-xl px-1.5 py-2 text-center transition-colors",
                 activo
                   ? "border border-brand-600/30 bg-brand-50/70 dark:bg-brand-100/40"
                   : "bg-sand-50",
@@ -100,7 +109,7 @@ export function StationDetail({
                 {ETIQUETA_FUEL[f]}
               </span>
               <span
-                className={`tabular mt-0.5 block text-sm font-bold ${
+                className={`tabular mt-0.5 block text-xs font-bold xl:text-sm ${
                   valor == null ? "text-ink-500" : activo ? "text-ink-900" : "text-ink-700"
                 }`}
               >
@@ -111,7 +120,7 @@ export function StationDetail({
         })}
       </div>
 
-      <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2">
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-sand-200/70 pt-2.5">
         {tieneCoords ? (
           <RouteLinks
             lat={estacion.latitud!}
@@ -120,20 +129,22 @@ export function StationDetail({
             compacto
           />
         ) : (
-          <span className="text-xs text-ink-500">Sin coordenadas en mapa</span>
+          <span className="text-xs text-ink-500">Sin pin en mapa</span>
         )}
 
         <button
           type="button"
-          onClick={onFijarBase}
+          onClick={onToggleComparar}
+          aria-pressed={enComparativa}
           className={[
-            "rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors",
-            esBase
-              ? "border-brand-600 bg-brand-50 text-brand-700 dark:text-brand-200"
+            "inline-flex items-center gap-1 rounded-full border px-2.5 py-1.5 text-xs font-semibold transition-colors",
+            enComparativa
+              ? "border-brand-600 bg-brand-600 text-white"
               : "border-sand-300 bg-surface text-ink-700 hover:bg-sand-100",
           ].join(" ")}
         >
-          {esBase ? "✓ Base activa" : "Comparar base"}
+          <IconCompare className="size-3.5" />
+          {enComparativa ? "Comparando" : "+ Comparar"}
         </button>
       </div>
     </div>

@@ -116,7 +116,7 @@ export function PriceSpectrum({
           <span>Brecha en tu municipio: {formatearPesos(spread)}/L</span>
         )}
         <span className="tabular shrink-0 font-medium text-price-low">
-          Hasta {formatearPesos(spread * 40)} en 40&nbsp;L
+          Hasta {formatearPesos(spread * 40)} vs. máx. (40&nbsp;L)
         </span>
       </div>
     </div>
