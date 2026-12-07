@@ -24,6 +24,10 @@ export function temaInicial(): Tema {
 export function aplicarTema(t: Tema): void {
   if (typeof document !== "undefined") {
     document.documentElement.classList.toggle("dark", t === "dark");
+    const meta = document.getElementById("meta-theme-color");
+    if (meta) {
+      meta.setAttribute("content", t === "dark" ? "#17130e" : "#fbf8f2");
+    }
   }
 }
 

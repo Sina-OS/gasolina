@@ -58,12 +58,12 @@ To keep this repository clean, maintainable, and resilient:
                                      ▼
 ┌──────────────────────────────────────────────────────────────────────────┐
 │                  USER DEVICE (iOS / Android / Desktop)                   │
-│       Pure Preact (~19 KB gzip) · Vite PWA · Tailwind v4 · Leaflet.js    │
+│       Pure Preact (~24 KB gzip) · Vite PWA · Tailwind v4 · Leaflet.js    │
 │                                                                          │
-│  • Installable to Home Screen (standalone PWA, offline app shell + JSON) │
-│  • 1-tap GPS municipality auto-selection via `municipios_bbox.json`      │
-│  • Interactive OpenStreetMap + MAD quantile markers (Low / Mid / High)   │
-│  • Top-10 cheapest ranking + fill-up savings calculator + 2 km "Near Me" │
+│  • Dual Ergonomics: Split Command-Center (Web) + Map/Sheet Carousel (iOS)│
+│  • Unified 32-state municipality search (`/` or `⌘K`) + 1-tap GPS        │
+│  • Live Map Price Capsules (`$22.89 ★`) + Municipal Price Spectrum Gauge │
+│  • Detour-aware sort + Tank/Monthly savings + Google / Waze / Apple Maps │
 └──────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -159,13 +159,19 @@ During our audit of the legacy `sina` codebase, seeds, and production rollout, 1
 - [x] Create `.github/workflows/daily-prices.yml`: runs every 6 hours (`00:42`, `06:42`, `12:42`, `18:42` CST) + `push` + `workflow_dispatch`, decouples `build` (CNE extraction + `actions/cache` + `upload-pages-artifact@v4`) from `deploy` (`needs: build` + artifact indexing verification + `deploy-pages@v5` with retry).
 - [x] Create `.github/workflows/refresh-coordinates.yml`: weekly Sunday (`14:23 UTC`) workflow to sync official XML permits, geocode unmapped CNE stations with 120 km spatial guards, verify `pytest`, and auto-commit `ubicaciones_gasolineras.parquet` to `main`.
 
+### Phase 5 — Mobile & Web UI/UX Elevation (`feat/ui-ux-elevation`) ✅
+- [x] Eliminate iOS Safari forced viewport auto-zoom (`16px` mobile inputs, `inputMode="decimal"`, `touch-action: manipulation`, `overflow-x: clip`, dynamic `theme-color`, and `safe-area-inset-bottom`).
+- [x] Implement `LocationPickerModal.tsx` (unified nationwide municipality/state search, `/` & `⌘K` shortcuts, recent locations, and 1-tap GPS).
+- [x] Upgrade `StationMap.tsx` with zoom-adaptive cartographic price capsules (`$22.89 ★`), desktop hover synchronization, and mobile bottom-sheet centering offset.
+- [x] Build dual responsive architecture: Desktop Split Command-Center + Mobile `Mapa | Ranking | Ahorro` workspace with swipeable `MobileStationSheet.tsx`, `PriceSpectrum.tsx` gauge, detour-aware sorting, monthly savings projection, and 1-tap **Google Maps / Waze / Apple Maps** routing (`RouteLinks.tsx`).
+
 ---
 
 ## 5. Production Readiness Checklist (v1.0)
 
 - [x] Zero server/database runtime dependencies (100% static + GitHub Pages ready).
 - [x] Automated 6-hourly GitHub Actions CNE sync + weekly coordinate seed auto-sync workflow.
-- [x] Main Preact PWA bundle **19.1 KB gzipped** (< 60 KB budget) with lazy-loaded Leaflet chunk.
+- [x] Main Preact PWA bundle **24.3 KB gzipped** (< 60 KB budget) with lazy-loaded Leaflet chunk.
 - [x] Standalone installable PWA on iOS (Safari) and Android (Chrome) with offline JSON & app-shell caching.
 - [x] Automated `ruff` + `pytest` + TypeScript + Vite build suite 100% green.
 - [x] Merged into `main` and deployed live at **`https://sina-os.github.io/gasolina/`**.

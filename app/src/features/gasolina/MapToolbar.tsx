@@ -16,6 +16,10 @@ interface Props {
   onQuitarPunto: () => void;
 }
 
+/**
+ * Floating single-row tactile toolbar over the top of the map.
+ * Horizontally scrollable (`no-scrollbar`) on narrow phones so it never wraps into tall stacks.
+ */
 export function MapToolbar({
   filtroCategoria,
   onToggleFiltro,
@@ -36,7 +40,7 @@ export function MapToolbar({
 
   function ubicarme() {
     if (!navigator.geolocation) {
-      setAvisoGeo("Tu navegador no soporta geolocalización. Usa «Fijar punto».");
+      setAvisoGeo("Tu navegador no soporta GPS. Usa «Fijar punto».");
       return;
     }
     setBuscando(true);
@@ -49,19 +53,48 @@ export function MapToolbar({
       },
       () => {
         setBuscando(false);
-        setAvisoGeo("No se pudo obtener tu GPS. Usa «Fijar punto» en el mapa.");
+        setAvisoGeo("Sin señal GPS. Usa «Fijar punto» tocando el mapa.");
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
     );
   }
 
-  const btn =
-    "rounded-full border border-sand-300 bg-surface px-3 py-1.5 text-sm font-medium text-ink-700 hover:bg-sand-100";
+  const chipBase =
+    "glass shrink-0 inline-flex items-center gap-1.5 rounded-full border border-sand-300/90 px-3 py-1.5 text-xs font-semibold text-ink-900 shadow-sm transition-colors hover:bg-surface";
 
   return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="flex items-center gap-1">
+    <div className="pointer-events-none space-y-1.5">
+      <div className="no-scrollbar pointer-events-auto flex items-center gap-1.5 overflow-x-auto pb-0.5">
+        <button
+          type="button"
+          className={chipBase}
+          onClick={ubicarme}
+          disabled={buscando}
+        >
+          <IconPin className="size-3.5 text-brand-600 dark:text-brand-300" />
+          {buscando ? "Ubicando…" : "Mi GPS"}
+        </button>
+
+        <button
+          type="button"
+          className={[
+            chipBase,
+            modoFijar ? "!border-brand-600 !bg-brand-600 !text-white" : "",
+          ].join(" ")}
+          onClick={onToggleFijar}
+          aria-pressed={modoFijar}
+        >
+          {modoFijar ? <IconCheck className="size-3.5" /> : <IconTarget className="size-3.5" />}
+          {modoFijar ? "Toca el mapa" : "Fijar punto"}
+        </button>
+
+        {tienePunto && (
+          <button type="button" className={chipBase} onClick={onQuitarPunto}>
+            Quitar punto
+          </button>
+        )}
+
+        <div className="glass flex shrink-0 items-center gap-0.5 rounded-full border border-sand-300/90 p-0.5 shadow-sm">
           {CATEGORIAS.map((c) => {
             const activo = filtroCategoria === c;
             const opacado = filtroCategoria !== null && !activo;
@@ -72,13 +105,13 @@ export function MapToolbar({
                 onClick={() => onToggleFiltro(c)}
                 aria-pressed={activo}
                 className={[
-                  "flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-opacity",
-                  activo ? "bg-sand-100 text-ink-900" : "text-ink-700",
-                  opacado ? "opacity-40" : "",
+                  "flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold transition-all",
+                  activo ? "bg-surface text-ink-900 shadow-xs" : "text-ink-700",
+                  opacado ? "opacity-45" : "",
                 ].join(" ")}
               >
                 <span
-                  className="inline-block size-2.5 rounded-full"
+                  className="inline-block size-2 rounded-full"
                   style={{ background: COLOR_CATEGORIA[c] }}
                   aria-hidden="true"
                 />
@@ -87,40 +120,14 @@ export function MapToolbar({
             );
           })}
         </div>
-
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            className={`${btn} inline-flex items-center gap-1.5`}
-            onClick={ubicarme}
-            disabled={buscando}
-          >
-            <IconPin />
-            {buscando ? "Buscando…" : "Mi ubicación"}
-          </button>
-          <button
-            type="button"
-            className={[
-              btn,
-              "inline-flex items-center gap-1.5",
-              modoFijar ? "!border-brand-600 !bg-brand-600 !text-white" : "",
-            ].join(" ")}
-            onClick={onToggleFijar}
-            aria-pressed={modoFijar}
-          >
-            {modoFijar ? <IconCheck /> : <IconTarget />}
-            {modoFijar ? "Haz clic en el mapa" : "Fijar punto"}
-          </button>
-          {tienePunto && (
-            <button type="button" className={btn} onClick={onQuitarPunto}>
-              Quitar punto
-            </button>
-          )}
-        </div>
       </div>
 
       {avisoGeo && (
-        <p role="status" className="rounded-xl bg-sand-100 px-3 py-1.5 text-xs text-ink-700">
+        <p
+          role="status"
+          aria-live="polite"
+          className="glass pointer-events-auto inline-block rounded-xl border border-sand-200 px-3 py-1.5 text-xs font-medium text-ink-900 shadow-sm"
+        >
           {avisoGeo}
         </p>
       )}
