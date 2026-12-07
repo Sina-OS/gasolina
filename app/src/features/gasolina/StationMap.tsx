@@ -14,14 +14,18 @@ export interface MarcadorEstacion {
   lng: number;
   precio: number;
   categoria: Categoria;
-  rankPrecio?: number; // 1 = la más barata del municipio
+  rankPrecio?: number;
+  dentroRadio?: boolean;
 }
 
 interface Props {
   estaciones: MarcadorEstacion[];
   seleccionadoNumero: string | null;
+  comparadasNumeros?: string[];
   hoveredNumero?: string | null;
   filtroCategoria: Categoria | null;
+  modoCerca?: boolean;
+  radioKm?: number;
   punto: PuntoUsuario | null;
   modoFijar: boolean;
   bottomPadding?: number;
@@ -33,6 +37,11 @@ interface Props {
 const CENTRO_MX: [number, number] = [23.6345, -102.5528];
 const TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 const DARK_TILE_CLASSES = ["brightness-90", "invert", "hue-rotate-180", "contrast-95"];
+
+/** Below zoom 12, all price capsules & permanent tooltips collapse to clean dots (Soft Reset). */
+const ZOOM_SOFT_RESET = 12;
+/** Target street-level zoom when clicking "Mi GPS" or placing a reference pin. */
+const ZOOM_GPS_CLOSE = 16;
 
 const HEX_CATEGORIA: Record<"light" | "dark", Record<Categoria, string>> = {
   light: {
@@ -61,41 +70,72 @@ function iconoCapsula(
   precio: number,
   bgHex: string,
   destacado: boolean,
-  esLider: boolean,
+  prefijo: string,
 ): L.DivIcon {
   const texto = `$${precio.toFixed(2)}`;
-  const estrella = esLider ? `<span aria-hidden="true">★</span>` : "";
-  const ring = destacado ? `box-shadow:0 0 0 4px ${bgHex}45, 0 4px 12px rgba(20,16,12,0.38);` : "";
+  const badge = prefijo ? `<span aria-hidden="true">${prefijo}</span>` : "";
+  const ring = destacado
+    ? `box-shadow:0 0 0 4px ${bgHex}45, 0 4px 12px rgba(20,16,12,0.38);`
+    : "";
   const cls = destacado ? "gas-pin-capsule gas-pin-capsule--active" : "gas-pin-capsule";
 
   return L.divIcon({
-    html: `<div class="${cls}" style="background:${bgHex};color:#ffffff;${ring}">${estrella}${texto}</div>`,
+    html: `<div class="${cls}" style="background:${bgHex};color:#ffffff;${ring}">${badge}${texto}</div>`,
     className: "",
     iconSize: [0, 0],
     iconAnchor: [0, 0],
   });
 }
 
-function iconoPunto(hex: string, hovered: boolean): L.DivIcon {
-  const sz = hovered ? 18 : 13;
-  const ring = hovered ? `0 0 0 4px ${hex}40, 0 2px 6px rgba(0,0,0,0.3)` : "0 1px 3px rgba(0,0,0,0.25)";
+function iconoPunto(hex: string, activo: boolean): L.DivIcon {
+  const sz = activo ? 16 : 12;
+  const ring = activo
+    ? `0 0 0 3px ${hex}45, 0 2px 6px rgba(0,0,0,0.3)`
+    : "0 1px 3px rgba(0,0,0,0.25)";
   return L.divIcon({
-    html: `<div class="gas-pin-dot ${hovered ? "gas-pin-dot--active" : ""}" style="width:${sz}px;height:${sz}px;background:${hex};box-shadow:${ring}"></div>`,
+    html: `<div class="gas-pin-dot ${activo ? "gas-pin-dot--active" : ""}" style="width:${sz}px;height:${sz}px;background:${hex};box-shadow:${ring}"></div>`,
     className: "",
     iconSize: [sz, sz],
     iconAnchor: [sz / 2, sz / 2],
   });
 }
 
+function centrarConOffset(
+  map: L.Map,
+  lat: number,
+  lng: number,
+  zoom: number,
+  bottomPadding: number,
+  usarFly = false,
+) {
+  let destino: L.LatLngExpression = [lat, lng];
+  if (bottomPadding > 60) {
+    const targetPt = map.project([lat, lng], zoom);
+    const offsetPt = L.point(targetPt.x, targetPt.y + bottomPadding * 0.3);
+    destino = map.unproject(offsetPt, zoom);
+  }
+  if (usarFly) {
+    map.flyTo(destino, zoom, { animate: true, duration: 0.6 });
+  } else {
+    map.setView(destino, zoom, { animate: true, duration: 0.4 });
+  }
+}
+
 /**
- * Native Preact + Leaflet cartographic canvas featuring zoom-adaptive
- * price capsules (`$22.89 ★`), desktop hover synchronization, and bottom-sheet offset awareness.
+ * Native Preact + Leaflet cartographic canvas featuring:
+ * - Street-level zoom-in (level 16) on "Mi GPS" / reference point placement
+ * - Automatic Zoom-Out Soft Reset (`zoom < 12` collapses all capsules/labels into simple dots)
+ * - Visual proximity radius highlighting (`dentroRadio` primary vs out-of-radius secondary)
+ * - Multi-station manual comparison badges (`#1`, `#2`, ...)
  */
 export default function StationMap({
   estaciones,
   seleccionadoNumero,
+  comparadasNumeros = [],
   hoveredNumero = null,
   filtroCategoria,
+  modoCerca = false,
+  radioKm = 2,
   punto,
   modoFijar,
   bottomPadding = 28,
@@ -109,6 +149,7 @@ export default function StationMap({
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
   const pinLayerRef = useRef<L.LayerGroup | null>(null);
   const prevBoundsKeyRef = useRef<string>("");
+  const lastZoomTsRef = useRef<number>(0);
   const [zoomActual, setZoomActual] = useState(12);
 
   const callbacksRef = useRef({ modoFijar, onSelect, onDeselect, onFijarPunto });
@@ -145,7 +186,14 @@ export default function StationMap({
     });
 
     map.on("zoomend", () => {
-      setZoomActual(map.getZoom());
+      const z = map.getZoom();
+      setZoomActual(z);
+      // Soft Reset: close any open hover tooltips when zooming out below threshold
+      if (z < ZOOM_SOFT_RESET) {
+        markersLayer.eachLayer((l) => {
+          l.closeTooltip();
+        });
+      }
     });
 
     const fixSize = () => map.invalidateSize();
@@ -183,7 +231,7 @@ export default function StationMap({
     el.classList.toggle("cursor-crosshair", modoFijar);
   }, [modoFijar]);
 
-  // 4. Fit bounds ONLY when the municipality's station set changes
+  // 4. Fit bounds when municipality changes (unless a fresh GPS zoom just fired)
   const boundsKey = estaciones.map((e) => e.numero).join(",");
   useEffect(() => {
     const map = mapRef.current;
@@ -191,51 +239,89 @@ export default function StationMap({
     if (prevBoundsKeyRef.current === boundsKey) return;
     prevBoundsKeyRef.current = boundsKey;
 
-    const bounds = L.latLngBounds(estaciones.map((e) => [e.lat, e.lng] as [number, number]));
+    const gpsReciente =
+      punto?.zoomTs != null && Date.now() - punto.zoomTs < 5000;
+    if (gpsReciente && punto) {
+      lastZoomTsRef.current = punto.zoomTs!;
+      centrarConOffset(map, punto.lat, punto.lng, ZOOM_GPS_CLOSE, bottomPadding, false);
+      setZoomActual(ZOOM_GPS_CLOSE);
+      return;
+    }
+
+    const bounds = L.latLngBounds(
+      estaciones.map((e) => [e.lat, e.lng] as [number, number]),
+    );
     map.fitBounds(bounds, {
-      paddingTopLeft: [28, 52],
+      paddingTopLeft: [28, 64],
       paddingBottomRight: [28, Math.max(32, bottomPadding)],
       maxZoom: 15,
     });
     setZoomActual(map.getZoom());
-  }, [boundsKey, estaciones, bottomPadding]);
+  }, [boundsKey, estaciones, bottomPadding, punto]);
 
-  // 5. Render station markers (capsules for Top 5 / zoomed-in / selected / hovered; crisp dots otherwise)
+  // 5. Render station markers with Zoom < 12 Soft Reset + Proximity Dimming + Compare Badges
   useEffect(() => {
     const layer = markersLayerRef.current;
     if (!layer) return;
     layer.clearLayers();
 
     const paleta = HEX_CATEGORIA[tema];
-    const mostrarTodasCapsulas = zoomActual >= 14 || estaciones.length <= 18;
+    const colapsarPorZoomOut = zoomActual < ZOOM_SOFT_RESET;
+    const mostrarTodasCapsulas =
+      !colapsarPorZoomOut && (zoomActual >= 14 || estaciones.length <= 18);
+
+    const setComparadas = new Map<string, number>();
+    comparadasNumeros.forEach((num, idx) => setComparadas.set(num, idx + 1));
 
     for (const e of estaciones) {
       const sel = e.numero === seleccionadoNumero;
+      const compIdx = setComparadas.get(e.numero);
+      const esComp = compIdx != null;
       const hov = e.numero === hoveredNumero;
-      const activo = filtroCategoria === null || e.categoria === filtroCategoria;
-      const esTop = (e.rankPrecio ?? 999) <= 5;
-      const usarCapsula =
-        activo && (sel || hov || esTop || mostrarTodasCapsulas);
+      const pasaCat = filtroCategoria === null || e.categoria === filtroCategoria;
+      const secundariaPorRadio =
+        modoCerca && punto != null && e.dentroRadio === false && !sel && !esComp;
 
-      const bgColor = sel ? BRAND_SELECTED : paleta[e.categoria];
+      const esTop =
+        modoCerca && punto != null
+          ? e.dentroRadio === true && (e.rankPrecio ?? 999) <= 8
+          : (e.rankPrecio ?? 999) <= 5;
+
+      // Soft Reset: below zoom 12, ALL capsules collapse into clean dots to avoid label overlap
+      const usarCapsula =
+        !colapsarPorZoomOut &&
+        pasaCat &&
+        (sel || esComp || hov || esTop || mostrarTodasCapsulas);
+
+      const bgColor = sel || esComp ? BRAND_SELECTED : paleta[e.categoria];
+      const prefijo = esComp
+        ? `#${compIdx} `
+        : e.rankPrecio === 1
+          ? "★"
+          : "";
+
       const icon = usarCapsula
-        ? iconoCapsula(e.precio, bgColor, sel || hov, e.rankPrecio === 1)
-        : iconoPunto(paleta[e.categoria], hov);
+        ? iconoCapsula(e.precio, bgColor, sel || esComp || hov, prefijo)
+        : iconoPunto(bgColor, sel || esComp || hov);
 
       const zOffset = sel
         ? 1000
-        : hov
-          ? 850
-          : e.rankPrecio === 1
-            ? 600
-            : esTop
-              ? 400
-              : 0;
+        : esComp
+          ? 920
+          : hov
+            ? 850
+            : e.rankPrecio === 1
+              ? 600
+              : esTop
+                ? 400
+                : 0;
+
+      const opacity = !pasaCat ? 0.14 : secundariaPorRadio ? 0.42 : 1;
 
       const marker = L.marker([e.lat, e.lng], {
         icon,
-        opacity: activo ? 1 : 0.16,
-        interactive: activo,
+        opacity,
+        interactive: pasaCat,
         zIndexOffset: zOffset,
       });
 
@@ -253,9 +339,19 @@ export default function StationMap({
 
       marker.addTo(layer);
     }
-  }, [estaciones, seleccionadoNumero, hoveredNumero, filtroCategoria, tema, zoomActual]);
+  }, [
+    estaciones,
+    seleccionadoNumero,
+    comparadasNumeros,
+    hoveredNumero,
+    filtroCategoria,
+    modoCerca,
+    punto,
+    tema,
+    zoomActual,
+  ]);
 
-  // 6. Smoothly pan/zoom to selected station while respecting bottom sheet inset on mobile
+  // 6. Smoothly pan/zoom to selected station
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !seleccionadoNumero) return;
@@ -263,21 +359,22 @@ export default function StationMap({
     if (!target) return;
 
     const nextZoom = Math.max(map.getZoom(), 14);
-    if (bottomPadding > 60) {
-      const targetPoint = map.project([target.lat, target.lng], nextZoom);
-      const offsetPoint = L.point(targetPoint.x, targetPoint.y + bottomPadding * 0.32);
-      const offsetLatLng = map.unproject(offsetPoint, nextZoom);
-      map.setView(offsetLatLng, nextZoom, { animate: true, duration: 0.4 });
-    } else {
-      map.setView([target.lat, target.lng], nextZoom, {
-        animate: true,
-        duration: 0.4,
-      });
-    }
+    centrarConOffset(map, target.lat, target.lng, nextZoom, bottomPadding, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seleccionadoNumero]);
 
-  // 7. Render user GPS or manual reference pin (+ 2 km radius circle)
+  // 7. Execute explicit street-level zoom-in (level 16) when "Mi GPS" or "Fijar punto" fires
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !punto?.zoomTs) return;
+    if (lastZoomTsRef.current === punto.zoomTs) return;
+    lastZoomTsRef.current = punto.zoomTs;
+
+    centrarConOffset(map, punto.lat, punto.lng, ZOOM_GPS_CLOSE, bottomPadding, true);
+    setZoomActual(ZOOM_GPS_CLOSE);
+  }, [punto, bottomPadding]);
+
+  // 8. Render user GPS or manual reference pin + active proximity radius circle
   useEffect(() => {
     const layer = pinLayerRef.current;
     if (!layer) return;
@@ -286,7 +383,7 @@ export default function StationMap({
 
     const colorFill = punto.manual ? "#7a2492" : "#0071e3";
     L.circle([punto.lat, punto.lng], {
-      radius: 2000,
+      radius: radioKm * 1000,
       color: colorFill,
       weight: 1.5,
       dashArray: "6 4",
@@ -295,19 +392,22 @@ export default function StationMap({
       interactive: false,
     }).addTo(layer);
 
-    L.circleMarker([punto.lat, punto.lng], {
+    const dot = L.circleMarker([punto.lat, punto.lng], {
       radius: 8,
       color: "#ffffff",
       weight: 3,
       fillColor: colorFill,
       fillOpacity: 1,
-    })
-      .bindTooltip(punto.manual ? "Tu punto" : "Tu ubicación", {
-        permanent: true,
-        direction: "top",
-      })
-      .addTo(layer);
-  }, [punto]);
+    });
+
+    // Collapse permanent GPS tooltip on zoom-out (< 12) too
+    dot.bindTooltip(punto.manual ? "Tu punto" : "Tu ubicación", {
+      permanent: zoomActual >= ZOOM_SOFT_RESET,
+      direction: "top",
+    });
+
+    dot.addTo(layer);
+  }, [punto, radioKm, zoomActual]);
 
   return (
     <div

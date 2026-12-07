@@ -2,7 +2,12 @@ import type { JSX } from "preact";
 import { useRef } from "preact/hooks";
 
 import { CategoryBadge } from "@/components/data/CategoryBadge";
-import { IconChevronLeft, IconChevronRight } from "@/components/ui/icons";
+import { SavingsBadge } from "@/components/data/SavingsBadge";
+import {
+  IconChevronLeft,
+  IconChevronRight,
+  IconCompare,
+} from "@/components/ui/icons";
 import { RouteLinks } from "@/features/gasolina/RouteLinks";
 import { formatearPesos } from "@/lib/format";
 import { CLASE_PRECIO, type Categoria } from "@/lib/precios";
@@ -16,15 +21,19 @@ interface Props {
   total: number;
   etiquetaOrden: string;
   distanciaKm: number | null;
-  ahorroTanqueMxn: number | null;
+  dentroRadio?: boolean | null;
+  precioMax: number | null;
+  precioProm: number | null;
   litrosTanque: number;
+  enComparativa: boolean;
+  onToggleComparar: () => void;
   onPrev: () => void;
   onNext: () => void;
 }
 
 /**
- * Apple Maps / Airbnb-inspired mobile floating bottom card with both
- * tactile horizontal swipe and accessible Prev/Next buttons.
+ * Mobile floating bottom carousel card with horizontal swipe, explicit
+ * `SavingsBadge` (`vs. máx.` + `ⓘ`), proximity badge, and `+ Comparar` action.
  */
 export function MobileStationSheet({
   estacion,
@@ -34,8 +43,12 @@ export function MobileStationSheet({
   total,
   etiquetaOrden,
   distanciaKm,
-  ahorroTanqueMxn,
+  dentroRadio,
+  precioMax,
+  precioProm,
   litrosTanque,
+  enComparativa,
+  onToggleComparar,
   onPrev,
   onNext,
 }: Props) {
@@ -79,6 +92,11 @@ export function MobileStationSheet({
           <span className="truncate font-medium">
             de {total} · {etiquetaOrden}
           </span>
+          {dentroRadio === false && (
+            <span className="shrink-0 rounded-full bg-sand-200 px-2 py-0.5 text-[10px] font-semibold text-ink-700">
+              Fuera de radio
+            </span>
+          )}
         </div>
 
         {total > 1 && (
@@ -120,16 +138,22 @@ export function MobileStationSheet({
                 A {distanciaKm.toFixed(1)} km
               </span>
             )}
-            {ahorroTanqueMxn != null && ahorroTanqueMxn > 1 && (
-              <span className="tabular rounded-full bg-price-low/12 px-2 py-0.5 text-[11px] font-bold text-price-low">
-                Ahorras {formatearPesos(ahorroTanqueMxn)} ({litrosTanque}L)
-              </span>
+            {precio != null && precioMax != null && precioProm != null && (
+              <SavingsBadge
+                precioEstacion={precio}
+                precioMax={precioMax}
+                precioProm={precioProm}
+                litros={litrosTanque}
+                compacto
+              />
             )}
           </div>
         </div>
 
         <div className="shrink-0 text-right">
-          <span className={`tabular block text-xl font-bold leading-tight ${CLASE_PRECIO[categoria]}`}>
+          <span
+            className={`tabular block text-xl font-bold leading-tight ${CLASE_PRECIO[categoria]}`}
+          >
             {precio != null ? formatearPesos(precio) : "—"}
           </span>
           <span className="text-[10px] font-medium uppercase tracking-wide text-ink-500">
@@ -138,17 +162,34 @@ export function MobileStationSheet({
         </div>
       </div>
 
-      {/* 1-tap Route Buttons */}
-      {tieneCoords && (
-        <div className="mt-2.5 border-t border-sand-200/70 pt-2.5">
+      {/* 1-tap Route Buttons + Manual Compare Toggle */}
+      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-sand-200/70 pt-2.5">
+        {tieneCoords ? (
           <RouteLinks
             lat={estacion.latitud!}
             lng={estacion.longitud!}
             nombre={estacion.nombre}
             compacto
           />
-        </div>
-      )}
+        ) : (
+          <span className="text-xs text-ink-500">Sin coordenadas</span>
+        )}
+
+        <button
+          type="button"
+          onClick={onToggleComparar}
+          aria-pressed={enComparativa}
+          className={[
+            "inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors",
+            enComparativa
+              ? "border-brand-600 bg-brand-600 text-white"
+              : "border-sand-300 bg-surface text-ink-700 hover:bg-sand-100",
+          ].join(" ")}
+        >
+          <IconCompare className="size-3.5" />
+          {enComparativa ? "Comparando" : "+ Comparar"}
+        </button>
+      </div>
     </div>
   );
 }
