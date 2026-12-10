@@ -70,13 +70,6 @@ export function categorizar(precio: number, todos: number[]): Categoria {
   return "Promedio";
 }
 
-// Tokens de color semánticos (definidos en styles/index.css).
-export const COLOR_CATEGORIA: Record<Categoria, string> = {
-  Barato: "var(--color-price-low)",
-  Promedio: "var(--color-price-mid)",
-  Caro: "var(--color-price-high)",
-};
-
 // Clases utilitarias para texto de precio según categoría.
 export const CLASE_PRECIO: Record<Categoria, string> = {
   Barato: "text-price-low",

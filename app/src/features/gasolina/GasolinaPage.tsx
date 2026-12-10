@@ -5,9 +5,7 @@ import { FreshnessBadge } from "@/components/data/FreshnessBadge";
 import {
   IconCalculator,
   IconChevronDown,
-  IconCompare,
-  IconList,
-  IconMap,
+  IconClose,
   IconPin,
   IconSearch,
 } from "@/components/ui/icons";
@@ -29,7 +27,7 @@ import { capitalizar, formatearPesos } from "@/lib/format";
 import { distKm } from "@/lib/geo";
 import { resolverMunicipioPorGps } from "@/lib/geoMunicipio";
 import { categorizar, type Categoria } from "@/lib/precios";
-import type { EstacionGasolina, TipoCombustible } from "@/lib/types";
+import type { TipoCombustible } from "@/lib/types";
 
 import {
   ComparisonPanel,
@@ -38,29 +36,22 @@ import {
 import { FuelCalculator } from "@/features/gasolina/FuelCalculator";
 import { LocationPickerModal } from "@/features/gasolina/LocationPickerModal";
 import { MapToolbar } from "@/features/gasolina/MapToolbar";
-import { MobileStationSheet } from "@/features/gasolina/MobileStationSheet";
 import { PriceSpectrum } from "@/features/gasolina/PriceSpectrum";
 import { StationDetail } from "@/features/gasolina/StationDetail";
-import {
-  StationListPanel,
-  type ItemEstacionLista,
-} from "@/features/gasolina/StationListPanel";
 import type { MarcadorEstacion } from "@/features/gasolina/StationMap";
 import { useGasolinaState, type PuntoUsuario } from "@/features/gasolina/useGasolinaState";
 
 interface StationMapProps {
   estaciones: MarcadorEstacion[];
   seleccionadoNumero: string | null;
-  comparadasNumeros?: string[];
-  hoveredNumero?: string | null;
-  filtroCategoria: Categoria | null;
-  modoCerca?: boolean;
-  radioKm?: number;
+  comparadasNumeros: string[];
+  etiquetasColapsadas: boolean;
+  radioKm: number;
   punto: PuntoUsuario | null;
   modoFijar: boolean;
   bottomPadding?: number;
   onSelect: (numero: string) => void;
-  onDeselect: () => void;
+  onEmptyMapClick: () => void;
   onFijarPunto: (lat: number, lng: number) => void;
 }
 
@@ -77,17 +68,11 @@ function LazyStationMap(props: StationMapProps) {
     };
   }, []);
 
-  if (!MapComp) return <Skeleton className="size-full min-h-[380px]" />;
+  if (!MapComp) return <Skeleton className="size-full min-h-[420px]" />;
   return <MapComp {...props} />;
 }
 
-type VistaMovil = "mapa" | "lista" | "ahorro";
-
-const FUELS: { key: TipoCombustible; label: string }[] = [
-  { key: "magna", label: "Magna" },
-  { key: "premium", label: "Premium" },
-  { key: "diesel", label: "Diésel" },
-];
+const FUELS: TipoCombustible[] = ["magna", "premium", "diesel"];
 const CLAVES_UBIC: ("estado" | "municipio")[] = ["estado", "municipio"];
 
 export default function GasolinaPage() {
@@ -101,21 +86,21 @@ export default function GasolinaPage() {
   const [st, dispatch] = useGasolinaState();
 
   const [modalUbicacion, setModalUbicacion] = useState(false);
-  const [vistaMovil, setVistaMovil] = useState<VistaMovil>("mapa");
-  const [hoveredNumero, setHoveredNumero] = useState<string | null>(null);
+  const [sheetCalcMovil, setSheetCalcMovil] = useState(false);
+  const [espectroAbierto, setEspectroAbierto] = useState(false);
   const [recientes, setRecientes] = useState<UbicacionReciente[]>(() => leerRecientes());
   const [detectandoGps, setDetectandoGps] = useState(false);
   const [avisoGpsMun, setAvisoGpsMun] = useState<string | null>(null);
 
   useEffect(() => {
     dispatch({ type: "CHANGE_MUNICIPIO" });
-    setHoveredNumero(null);
+    setSheetCalcMovil(false);
     if (estadoSel && munSel) {
       setRecientes(guardarReciente(estadoSel, munSel));
     }
   }, [estadoSel, munSel, dispatch]);
 
-  // Desktop `/` or `Cmd/Ctrl + K` shortcut to open nationwide search
+  // Desktop `/` or `Cmd/Ctrl + K` shortcut to open nationwide location picker
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -156,7 +141,7 @@ export default function GasolinaPage() {
         guardarCoordsUsuario(lat, lng);
         dispatch({
           type: "SET_PUNTO",
-          punto: { lat, lng, manual: false, zoomTs: Date.now() },
+          punto: { lat, lng, manual: false, fitTs: Date.now() },
         });
         try {
           const bboxRes = await obtenerMunicipiosBbox();
@@ -198,7 +183,7 @@ export default function GasolinaPage() {
 
   const minPorFuel = useMemo(() => {
     const mapa: Partial<Record<TipoCombustible, number>> = {};
-    for (const { key } of FUELS) {
+    for (const key of FUELS) {
       let min = Infinity;
       for (const e of todasEstaciones) {
         const val = e[key];
@@ -216,8 +201,8 @@ export default function GasolinaPage() {
 
   useEffect(() => {
     if (disponibles.size > 0 && !disponibles.has(st.fuel)) {
-      const siguiente = FUELS.find((f) => disponibles.has(f.key));
-      if (siguiente) dispatch({ type: "SET_FUEL", fuel: siguiente.key });
+      const siguiente = FUELS.find((f) => disponibles.has(f));
+      if (siguiente) dispatch({ type: "SET_FUEL", fuel: siguiente });
     }
   }, [disponibles, st.fuel, dispatch]);
 
@@ -245,13 +230,33 @@ export default function GasolinaPage() {
     };
   }, [preciosFuel]);
 
-  const litrosRef = useMemo(() => {
-    if (st.calc.tipo === "litros" && st.calc.monto > 0) return st.calc.monto;
-    if (st.calc.tipo === "pesos" && st.calc.monto > 0 && kpis) {
-      return Math.max(10, Math.round(st.calc.monto / kpis.prom));
+  // Cheapest reference station: prioritizes stations within active radius (falling back to whole municipality)
+  const refMasBarata = useMemo(() => {
+    if (estacionesConPrecio.length === 0) return null;
+    const ordenadas = [...estacionesConPrecio].sort(
+      (a, b) => (a[st.fuel] as number) - (b[st.fuel] as number),
+    );
+
+    if (st.punto) {
+      const enRadio = ordenadas.filter(
+        (e) =>
+          e.latitud != null &&
+          e.longitud != null &&
+          distKm(st.punto!.lat, st.punto!.lng, e.latitud, e.longitud) <= st.radioKm,
+      );
+      if (enRadio.length > 0) {
+        return {
+          estacion: enRadio[0],
+          etiqueta: `La más barata en ${st.radioKm} km`,
+        };
+      }
     }
-    return 40;
-  }, [st.calc, kpis]);
+
+    return {
+      estacion: ordenadas[0],
+      etiqueta: "La más barata del municipio",
+    };
+  }, [estacionesConPrecio, st.fuel, st.punto, st.radioKm]);
 
   const rankPorNumero = useMemo(() => {
     const ordenadas = [...estacionesConPrecio].sort(
@@ -261,46 +266,6 @@ export default function GasolinaPage() {
     ordenadas.forEach((e, idx) => r.set(e.numero, idx + 1));
     return r;
   }, [estacionesConPrecio, st.fuel]);
-
-  // Unified station list: in "cerca" mode, primary group (<= radioKm) comes first sorted by smart price+distance,
-  // followed by secondary out-of-radius stations (> radioKm) sorted by distance/price.
-  const listaOrdenada: ItemEstacionLista[] = useMemo(() => {
-    const enriquecidas: ItemEstacionLista[] = estacionesConPrecio.map((e) => {
-      const precio = e[st.fuel] as number;
-      const d =
-        st.punto && e.latitud != null && e.longitud != null
-          ? distKm(st.punto.lat, st.punto.lng, e.latitud, e.longitud)
-          : null;
-      const dentro = d != null && d <= st.radioKm;
-      return {
-        numero: e.numero,
-        nombre: e.nombre || e.numero,
-        direccion: e.direccion || "",
-        precio,
-        categoria: categorizar(precio, preciosFuel),
-        distKm: d,
-        dentroRadio: dentro,
-        lat: e.latitud,
-        lng: e.longitud,
-      };
-    });
-
-    if (st.orden === "cerca" && st.punto) {
-      const enRadio = enriquecidas
-        .filter((x) => x.dentroRadio)
-        .sort((a, b) => {
-          const sa = a.precio + (a.distKm ?? 0) * 0.15;
-          const sb = b.precio + (b.distKm ?? 0) * 0.15;
-          return sa - sb;
-        });
-      const fueraRadio = enriquecidas
-        .filter((x) => !x.dentroRadio)
-        .sort((a, b) => (a.distKm ?? 9999) - (b.distKm ?? 9999));
-      return [...enRadio, ...fueraRadio];
-    }
-
-    return enriquecidas.sort((a, b) => a.precio - b.precio);
-  }, [estacionesConPrecio, st.fuel, st.punto, st.radioKm, st.orden, preciosFuel]);
 
   const marcadores: MarcadorEstacion[] = useMemo(
     () =>
@@ -320,12 +285,21 @@ export default function GasolinaPage() {
             categoria: categorizar(e[st.fuel] as number, preciosFuel),
             rankPrecio: rankPorNumero.get(e.numero),
             dentroRadio: d != null ? d <= st.radioKm : undefined,
+            esMasBarataRef: refMasBarata?.estacion.numero === e.numero,
           };
         }),
-    [estacionesConPrecio, st.fuel, preciosFuel, rankPorNumero, st.punto, st.radioKm],
+    [
+      estacionesConPrecio,
+      st.fuel,
+      preciosFuel,
+      rankPorNumero,
+      st.punto,
+      st.radioKm,
+      refMasBarata,
+    ],
   );
 
-  // Manual multi-station comparison items (resolved against current fuel)
+  // Decoupled comparison items (works identically for stations inside or outside search radius)
   const comparadasItems: EstacionComparada[] = useMemo(() => {
     const res: EstacionComparada[] = [];
     for (const num of st.comparadas) {
@@ -344,44 +318,13 @@ export default function GasolinaPage() {
     return res;
   }, [st.comparadas, estacionesConPrecio, st.fuel, st.punto]);
 
-  const tieneComparativaActiva = comparadasItems.length >= 2;
-
-  const carruselMapa = useMemo(() => {
-    const base = listaOrdenada.filter(
-      (it) =>
-        it.lat != null &&
-        it.lng != null &&
-        (st.filtroCategoria === null || it.categoria === st.filtroCategoria),
-    );
-    return base.slice(0, 15);
-  }, [listaOrdenada, st.filtroCategoria]);
-
-  const indiceCarrusel = useMemo(() => {
-    if (carruselMapa.length === 0 || !st.seleccionadoNumero) return 0;
-    const idx = carruselMapa.findIndex((x) => x.numero === st.seleccionadoNumero);
-    return idx >= 0 ? idx : 0;
-  }, [carruselMapa, st.seleccionadoNumero]);
-
-  const buscarEstacion = useCallback(
-    (numero: string | null): EstacionGasolina | null =>
-      numero ? (todasEstaciones.find((e) => e.numero === numero) ?? null) : null,
-    [todasEstaciones],
+  const seleccionada = useMemo(
+    () =>
+      st.seleccionadoNumero
+        ? (estacionesConPrecio.find((e) => e.numero === st.seleccionadoNumero) ?? null)
+        : null,
+    [st.seleccionadoNumero, estacionesConPrecio],
   );
-
-  const estacionSheetMovil = useMemo(() => {
-    if (st.seleccionadoNumero) {
-      const explicita = buscarEstacion(st.seleccionadoNumero);
-      if (explicita && explicita[st.fuel] != null) return explicita;
-    }
-    const primero = carruselMapa[0];
-    return primero ? buscarEstacion(primero.numero) : null;
-  }, [st.seleccionadoNumero, st.fuel, carruselMapa, buscarEstacion]);
-
-  const seleccionada = buscarEstacion(st.seleccionadoNumero);
-  const focoEspectro = buscarEstacion(hoveredNumero ?? st.seleccionadoNumero);
-  const precioFoco = focoEspectro?.[st.fuel] ?? null;
-  const catFoco: Categoria | null =
-    precioFoco != null ? categorizar(precioFoco, preciosFuel) : null;
 
   const seleccionadaCat: Categoria | null =
     seleccionada && seleccionada[st.fuel] != null
@@ -393,56 +336,53 @@ export default function GasolinaPage() {
       ? distKm(st.punto.lat, st.punto.lng, seleccionada.latitud, seleccionada.longitud)
       : null;
 
-  const calc = useMemo(() => {
-    if (estacionesConPrecio.length === 0) return null;
-    const ordenadas = [...estacionesConPrecio].sort(
-      (a, b) => (a[st.fuel] as number) - (b[st.fuel] as number),
-    );
-    const barata = ordenadas[0];
-    const cara = ordenadas[ordenadas.length - 1];
-
-    const baseE =
-      (st.baseNumero &&
-        estacionesConPrecio.find((e) => e.numero === st.baseNumero)) ||
-      barata;
-    const refE =
-      (st.seleccionadoNumero &&
-        estacionesConPrecio.find((e) => e.numero === st.seleccionadoNumero)) ||
-      cara;
-
-    const mismaBaseRef = refE.numero === baseE.numero;
+  // Inverted calculator data: Focused station (or initial cheapest in radius) on top, Cheapest below
+  const calcData = useMemo(() => {
+    if (!refMasBarata) return null;
+    const barata = refMasBarata.estacion;
+    const foco = seleccionada ?? barata;
     return {
-      baseNombre: baseE.nombre,
-      basePrecio: baseE[st.fuel] as number,
-      esBase: !!st.baseNumero,
-      refNombre: mismaBaseRef ? null : refE.nombre,
-      refPrecio: mismaBaseRef ? null : (refE[st.fuel] as number),
-      refEsSeleccion: !!st.seleccionadoNumero,
+      focoNombre: foco.nombre || foco.numero,
+      focoPrecio: foco[st.fuel] as number,
+      tieneSeleccionManual: seleccionada != null,
+      barataNombre: barata.nombre || barata.numero,
+      barataPrecio: barata[st.fuel] as number,
+      etiquetaBarata: refMasBarata.etiqueta,
+      barataNumero: barata.numero,
     };
-  }, [estacionesConPrecio, st.fuel, st.baseNumero, st.seleccionadoNumero]);
+  }, [refMasBarata, seleccionada, st.fuel]);
+
+  const resumenTanqueMovil = useMemo(() => {
+    const m = st.calc.monto > 0 ? st.calc.monto : st.calc.tipo === "litros" ? 40 : 500;
+    return st.calc.tipo === "litros" ? `${m} L` : `$${m}`;
+  }, [st.calc]);
 
   const onSelectEstacion = useCallback(
-    (n: string, irAMapa = false) => {
-      dispatch({ type: "SELECT", numero: n });
-      if (irAMapa) setVistaMovil("mapa");
+    (numero: string) => {
+      setSheetCalcMovil(false);
+      dispatch({ type: "SELECT", numero });
     },
     [dispatch],
   );
-  const onDeselectEstacion = useCallback(() => dispatch({ type: "DESELECT" }), [dispatch]);
+
+  const onEmptyMapClick = useCallback(() => {
+    dispatch({ type: "EMPTY_MAP_CLICK" });
+  }, [dispatch]);
+
   const onFijarPunto = useCallback(
     (lat: number, lng: number) =>
       dispatch({
         type: "SET_PUNTO",
-        punto: { lat, lng, manual: true, zoomTs: Date.now() },
+        punto: { lat, lng, manual: true, fitTs: Date.now() },
       }),
     [dispatch],
   );
 
-  function irACarrusel(delta: number) {
-    if (carruselMapa.length === 0) return;
-    const nextIdx = (indiceCarrusel + delta + carruselMapa.length) % carruselMapa.length;
-    dispatch({ type: "SELECT", numero: carruselMapa[nextIdx].numero });
-  }
+  const enfocarMasBarata = useCallback(() => {
+    if (!refMasBarata) return;
+    setSheetCalcMovil(false);
+    dispatch({ type: "SELECT", numero: refMasBarata.estacion.numero });
+  }, [refMasBarata, dispatch]);
 
   const sinUbicacion = !estadoSel || !munSel;
   const noEncontrado =
@@ -450,25 +390,11 @@ export default function GasolinaPage() {
       (query.error.status === 404 || query.error.status === 400)) ||
     (!!query.data && disponibles.size === 0);
 
-  const etiquetaOrdenMovil =
-    st.orden === "cerca" && st.punto
-      ? `cerca (≤${st.radioKm} km)`
-      : "más baratas";
-
-  const distMovil =
-    st.punto &&
-    estacionSheetMovil?.latitud != null &&
-    estacionSheetMovil?.longitud != null
-      ? distKm(
-          st.punto.lat,
-          st.punto.lng,
-          estacionSheetMovil.latitud,
-          estacionSheetMovil.longitud,
-        )
-      : null;
+  const mostrarPanelComparar =
+    st.panelCompararAbierto && comparadasItems.length > 0;
 
   return (
-    <div className="mx-auto w-full max-w-[1520px] px-3 py-3 sm:px-5 sm:py-3.5">
+    <div className="mx-auto w-full max-w-[1520px] px-3 py-2.5 sm:px-5 sm:py-3">
       <LocationPickerModal
         abierto={modalUbicacion}
         catalogo={catalogo}
@@ -479,13 +405,14 @@ export default function GasolinaPage() {
         onClose={() => setModalUbicacion(false)}
         onSelect={(estado, municipio) => setParams({ estado, municipio })}
         onDetectarGps={detectarMunicipioPorGps}
+        onMoverPuntoEnMapa={() => dispatch({ type: "TOGGLE_MODO_FIJAR" })}
       />
 
       {avisoGpsMun && (
         <p
           role="status"
           aria-live="polite"
-          className="mb-3 rounded-xl border border-sand-200 bg-sand-100 px-3.5 py-2 text-xs font-medium text-ink-700"
+          className="mb-2.5 rounded-xl border border-sand-200 bg-sand-100 px-3.5 py-2 text-xs font-medium text-ink-700"
         >
           {avisoGpsMun}
         </p>
@@ -501,7 +428,7 @@ export default function GasolinaPage() {
               Encuentra la gasolina más barata antes de cargar
             </h1>
             <p className="mx-auto mt-2.5 max-w-md text-pretty text-sm text-ink-700 sm:text-base">
-              Compara Magna, Premium y Diésel por estación en todo México, calcula tu ahorro real por tanque y abre ruta en un toque.
+              Explora el mapa oficial de Magna, Premium y Diésel en México, compara estaciones con un toque y calcula el costo real de tu tanque.
             </p>
 
             <div className="mt-6 flex flex-col items-stretch justify-center gap-2.5 sm:flex-row sm:items-center">
@@ -550,94 +477,62 @@ export default function GasolinaPage() {
           </div>
         </div>
       ) : (
-        <div className="space-y-3">
-          {/* Top Unified Control Strip */}
-          <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex min-w-0 items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => setModalUbicacion(true)}
-                className="group inline-flex min-w-0 items-center gap-2 rounded-2xl border border-sand-300 bg-surface px-3.5 py-1.5 text-left shadow-xs transition-colors hover:border-brand-600/50 hover:bg-sand-50"
-              >
-                <IconPin className="size-4 shrink-0 text-brand-600 dark:text-brand-300" />
-                <span className="min-w-0">
-                  <span className="block truncate text-sm font-semibold text-ink-900 sm:text-base">
-                    {capitalizar(munSel)}, {capitalizar(estadoSel)}
-                  </span>
-                </span>
-                <IconChevronDown className="size-4 shrink-0 text-ink-500 transition-transform group-hover:translate-y-0.5" />
-                <kbd className="hidden rounded border border-sand-200 bg-sand-50 px-1.5 py-0.5 font-sans text-[10px] font-medium text-ink-500 lg:inline-block">
-                  /
-                </kbd>
-              </button>
+        <div className="space-y-2.5">
+          {/* Compact Single-Row Municipality Strip */}
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setModalUbicacion(true)}
+              className="group inline-flex min-w-0 items-center gap-2 rounded-2xl border border-sand-300 bg-surface px-3 py-1.5 text-left shadow-xs transition-colors hover:border-brand-600/50 hover:bg-sand-50"
+            >
+              <IconPin className="size-4 shrink-0 text-brand-600 dark:text-brand-300" />
+              <span className="truncate text-sm font-semibold text-ink-900 sm:text-base">
+                {capitalizar(munSel)}, {capitalizar(estadoSel)}
+              </span>
+              <IconChevronDown className="size-4 shrink-0 text-ink-500 transition-transform group-hover:translate-y-0.5" />
+              <kbd className="hidden rounded border border-sand-200 bg-sand-50 px-1.5 py-0.5 font-sans text-[10px] font-medium text-ink-500 lg:inline-block">
+                /
+              </kbd>
+            </button>
 
+            <div className="flex shrink-0 items-center gap-2">
               {query.data && (
-                <div className="shrink-0">
+                <div className="hidden sm:block">
                   <FreshnessBadge
                     fuente={query.data.fuente}
                     fecha={query.data.fecha_datos}
                   />
                 </div>
               )}
-            </div>
 
-            {query.data && disponibles.size > 0 && (
-              <div className="flex items-center justify-between gap-2">
-                <div
-                  className="flex flex-1 items-center gap-1 rounded-2xl border border-sand-200 bg-surface p-1 shadow-xs sm:flex-initial"
-                  role="group"
-                  aria-label="Tipo de combustible"
+              {/* Mobile On-Demand Tank Calculator Trigger */}
+              {query.data && calcData && (
+                <button
+                  type="button"
+                  onClick={() => setSheetCalcMovil((v) => !v)}
+                  aria-expanded={sheetCalcMovil}
+                  className={[
+                    "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold shadow-xs transition-colors lg:hidden",
+                    sheetCalcMovil
+                      ? "border-brand-600 bg-brand-600 text-white"
+                      : "border-sand-300 bg-surface text-ink-900 hover:bg-sand-100",
+                  ].join(" ")}
                 >
-                  {FUELS.map((f) => {
-                    const disp = disponibles.has(f.key);
-                    const activo = st.fuel === f.key;
-                    const minP = minPorFuel[f.key];
-                    return (
-                      <button
-                        key={f.key}
-                        type="button"
-                        disabled={!disp}
-                        aria-pressed={activo}
-                        onClick={() => dispatch({ type: "SET_FUEL", fuel: f.key })}
-                        className={[
-                          "flex flex-1 items-center justify-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-colors sm:flex-initial sm:px-3.5",
-                          "disabled:cursor-not-allowed disabled:opacity-35",
-                          activo
-                            ? "bg-brand-600 text-white shadow-xs"
-                            : "text-ink-700 hover:bg-sand-100",
-                        ].join(" ")}
-                      >
-                        <span>{f.label}</span>
-                        {minP != null && (
-                          <span
-                            className={[
-                              "tabular hidden text-[11px] sm:inline",
-                              activo ? "text-white/90" : "text-price-low",
-                            ].join(" ")}
-                          >
-                            ${minP.toFixed(2)}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
+                  <IconCalculator className="size-3.5" />
+                  <span className="tabular">Tanque ({resumenTanqueMovil})</span>
+                </button>
+              )}
+            </div>
           </div>
 
           {query.isLoading ? (
             <div className="grid gap-3.5 lg:grid-cols-12">
-              <div className="space-y-3 lg:col-span-4 xl:col-span-3">
-                <Skeleton className="h-28 w-full" />
+              <div className="lg:col-span-8 xl:col-span-9">
+                <Skeleton className="h-[calc(100dvh-7.5rem)] min-h-[460px] w-full" />
+              </div>
+              <div className="hidden space-y-3 lg:col-span-4 lg:block xl:col-span-3">
                 <Skeleton className="h-80 w-full" />
-              </div>
-              <div className="lg:col-span-5 xl:col-span-6">
-                <Skeleton className="h-[460px] w-full lg:h-[calc(100dvh-7.75rem)]" />
-              </div>
-              <div className="hidden space-y-3 lg:col-span-3 lg:block">
-                <Skeleton className="h-72 w-full" />
-                <Skeleton className="h-44 w-full" />
+                <Skeleton className="h-14 w-full" />
               </div>
             </div>
           ) : noEncontrado ? (
@@ -672,326 +567,272 @@ export default function GasolinaPage() {
             />
           ) : (
             query.data && (
-              <>
-                {/* MOBILE VIEW SWITCHER (`< lg`): Mapa | Ranking | Ahorro / Comparar */}
-                <div
-                  className="grid grid-cols-3 gap-1 rounded-2xl border border-sand-200 bg-surface p-1 shadow-xs lg:hidden"
-                  role="tablist"
-                  aria-label="Vista en dispositivo móvil"
-                >
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={vistaMovil === "mapa"}
-                    onClick={() => setVistaMovil("mapa")}
-                    className={[
-                      "inline-flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition-colors",
-                      vistaMovil === "mapa"
-                        ? "bg-brand-600 text-white shadow-xs"
-                        : "text-ink-700 hover:bg-sand-100",
-                    ].join(" ")}
-                  >
-                    <IconMap className="size-4" />
-                    Mapa
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={vistaMovil === "lista"}
-                    onClick={() => setVistaMovil("lista")}
-                    className={[
-                      "inline-flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition-colors",
-                      vistaMovil === "lista"
-                        ? "bg-brand-600 text-white shadow-xs"
-                        : "text-ink-700 hover:bg-sand-100",
-                    ].join(" ")}
-                  >
-                    <IconList className="size-4" />
-                    Lista ({estacionesConPrecio.length})
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={vistaMovil === "ahorro"}
-                    onClick={() => setVistaMovil("ahorro")}
-                    className={[
-                      "inline-flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition-colors",
-                      vistaMovil === "ahorro"
-                        ? "bg-brand-600 text-white shadow-xs"
-                        : "text-ink-700 hover:bg-sand-100",
-                    ].join(" ")}
-                  >
-                    {tieneComparativaActiva ? (
-                      <>
-                        <IconCompare className="size-4" />
-                        Comparar ({comparadasItems.length})
-                      </>
-                    ) : (
-                      <>
-                        <IconCalculator className="size-4" />
-                        Ahorro
-                      </>
-                    )}
-                  </button>
-                </div>
+              /* RADICALLY SIMPLIFIED 2-ZONE WORKSPACE:
+                 - Mobile: 100% Full-Viewport Map + On-Demand Floating Card / Sheets
+                 - Desktop: Protagonist Map (8-9 cols) + Fixed Right Calculator & Comparison Panel (4-3 cols) */
+              <div className="grid gap-3.5 lg:grid-cols-12 lg:items-start">
+                {/* ZONE 1: PROTAGONIST MAP CANVAS */}
+                <div className="min-w-0 lg:col-span-8 xl:col-span-9">
+                  <div className="relative h-[calc(100dvh-7.5rem)] min-h-[460px] w-full lg:h-[calc(100dvh-7.25rem)] lg:min-h-[560px]">
+                    <LazyStationMap
+                      estaciones={marcadores}
+                      seleccionadoNumero={st.seleccionadoNumero}
+                      comparadasNumeros={st.comparadas}
+                      etiquetasColapsadas={st.etiquetasColapsadas}
+                      radioKm={st.radioKm}
+                      punto={st.punto}
+                      modoFijar={st.modoFijar}
+                      bottomPadding={
+                        typeof window !== "undefined" &&
+                        window.innerWidth < 1024 &&
+                        (seleccionada || mostrarPanelComparar || sheetCalcMovil)
+                          ? 185
+                          : 36
+                      }
+                      onSelect={onSelectEstacion}
+                      onEmptyMapClick={onEmptyMapClick}
+                      onFijarPunto={onFijarPunto}
+                    />
 
-                {/* 3-COLUMN ABOVE-THE-FOLD DESKTOP WORKSPACE + ADAPTIVE MOBILE VIEWS */}
-                <div className="grid gap-3.5 lg:grid-cols-12 lg:items-start">
-                  {/* COLUMN 1 (LEFT ON DESKTOP): Price Spectrum + Internally Scrollable Station List */}
-                  <div
-                    className={[
-                      "min-w-0 space-y-3 lg:col-span-4 xl:col-span-3",
-                      vistaMovil === "lista" ? "block" : "hidden lg:block",
-                    ].join(" ")}
-                  >
-                    {kpis && (
-                      <PriceSpectrum
-                        min={kpis.min}
-                        prom={kpis.prom}
-                        max={kpis.max}
-                        count={kpis.count}
-                        precioSeleccionado={precioFoco}
-                        categoriaSeleccionada={catFoco}
-                        compacto
-                      />
-                    )}
-
-                    {kpis && (
-                      <StationListPanel
-                        items={listaOrdenada}
-                        orden={st.orden}
+                    {/* Slimmed Floating Top Map Controls */}
+                    <div className="pointer-events-none absolute inset-x-2.5 top-2.5 z-[400] sm:inset-x-3 sm:top-3">
+                      <MapToolbar
+                        fuel={st.fuel}
+                        disponibles={disponibles}
+                        minPorFuel={minPorFuel}
                         radioKm={st.radioKm}
-                        tienePunto={!!st.punto}
-                        seleccionadoId={st.seleccionadoNumero}
-                        comparadasIds={st.comparadas}
-                        precioMax={kpis.max}
-                        precioProm={kpis.prom}
-                        litrosTanque={litrosRef}
-                        mostrarBotonMapa={vistaMovil === "lista"}
-                        onAmpliarRadio={() =>
-                          dispatch({ type: "SET_RADIO", radioKm: 5 })
-                        }
-                        onSelect={onSelectEstacion}
-                        onToggleComparar={(num) =>
-                          dispatch({ type: "TOGGLE_COMPARAR", numero: num })
-                        }
-                        onHover={setHoveredNumero}
-                      />
-                    )}
-                  </div>
-
-                  {/* COLUMN 2 (CENTER ON DESKTOP): Interactive Map + Floating Overlay Controls */}
-                  <div
-                    className={[
-                      "min-w-0 lg:sticky lg:top-15 lg:col-span-5 xl:col-span-6",
-                      vistaMovil !== "mapa" ? "hidden lg:block" : "block",
-                    ].join(" ")}
-                  >
-                    <div className="relative h-[calc(100dvh-13rem)] min-h-[420px] w-full lg:h-[calc(100dvh-7.75rem)] lg:min-h-[540px]">
-                      <LazyStationMap
-                        estaciones={marcadores}
-                        seleccionadoNumero={st.seleccionadoNumero}
-                        comparadasNumeros={st.comparadas}
-                        hoveredNumero={hoveredNumero}
-                        filtroCategoria={st.filtroCategoria}
-                        modoCerca={st.orden === "cerca"}
-                        radioKm={st.radioKm}
-                        punto={st.punto}
                         modoFijar={st.modoFijar}
-                        bottomPadding={
-                          typeof window !== "undefined" &&
-                          window.innerWidth < 1024 &&
-                          (tieneComparativaActiva || estacionSheetMovil)
-                            ? 210
-                            : 32
+                        tienePunto={!!st.punto}
+                        comparadasCount={comparadasItems.length}
+                        panelCompararAbierto={mostrarPanelComparar}
+                        onFuelChange={(fuel) => dispatch({ type: "SET_FUEL", fuel })}
+                        onRadioChange={(radioKm) =>
+                          dispatch({ type: "SET_RADIO", radioKm })
                         }
-                        onSelect={(num) => onSelectEstacion(num, false)}
-                        onDeselect={onDeselectEstacion}
-                        onFijarPunto={onFijarPunto}
-                      />
-
-                      {/* Floating Overlay Controls Directly on the Map (Ranking/Proximity + Mi GPS + Compare) */}
-                      <div className="pointer-events-none absolute inset-x-2.5 top-2.5 z-[400] sm:inset-x-3 sm:top-3">
-                        <MapToolbar
-                          orden={st.orden}
-                          radioKm={st.radioKm}
-                          filtroCategoria={st.filtroCategoria}
-                          modoFijar={st.modoFijar}
-                          modoComparar={st.modoComparar}
-                          comparadasCount={st.comparadas.length}
-                          tienePunto={!!st.punto}
-                          onOrdenChange={(orden) =>
-                            dispatch({ type: "SET_ORDEN", orden })
-                          }
-                          onRadioChange={(radioKm) =>
-                            dispatch({ type: "SET_RADIO", radioKm })
-                          }
-                          onToggleFiltro={(c) =>
-                            dispatch({ type: "TOGGLE_FILTRO", categoria: c })
-                          }
-                          onToggleFijar={() =>
-                            dispatch({ type: "TOGGLE_MODO_FIJAR" })
-                          }
-                          onToggleModoComparar={() =>
-                            dispatch({ type: "TOGGLE_MODO_COMPARAR" })
-                          }
-                          onUbicarme={(lat, lng, manual, zoomTs) =>
-                            dispatch({
-                              type: "SET_PUNTO",
-                              punto: { lat, lng, manual, zoomTs },
-                            })
-                          }
-                          onQuitarPunto={() => dispatch({ type: "CLEAR_PUNTO" })}
-                        />
-                      </div>
-
-                      {/* MOBILE BOTTOM OVERLAY: Dedicated Comparison Sheet (when 2+ selected) OR Carousel Sheet */}
-                      <div className="pb-safe absolute inset-x-2.5 bottom-2 z-[400] lg:hidden">
-                        {tieneComparativaActiva ? (
-                          <ComparisonPanel
-                            items={comparadasItems}
-                            fuel={st.fuel}
-                            calcTipo={st.calc.tipo}
-                            calcMonto={st.calc.monto}
-                            variant="sheet"
-                            onRemove={(num) =>
-                              dispatch({ type: "TOGGLE_COMPARAR", numero: num })
-                            }
-                            onClear={() => dispatch({ type: "CLEAR_COMPARAR" })}
-                            onFocusStation={(num) =>
-                              dispatch({ type: "SELECT", numero: num })
-                            }
-                          />
-                        ) : (
-                          estacionSheetMovil &&
-                          estacionSheetMovil[st.fuel] != null && (
-                            <MobileStationSheet
-                              estacion={estacionSheetMovil}
-                              categoria={categorizar(
-                                estacionSheetMovil[st.fuel] as number,
-                                preciosFuel,
-                              )}
-                              fuel={st.fuel}
-                              indice={indiceCarrusel}
-                              total={Math.max(1, carruselMapa.length)}
-                              etiquetaOrden={etiquetaOrdenMovil}
-                              distanciaKm={distMovil}
-                              dentroRadio={
-                                st.orden === "cerca" && distMovil != null
-                                  ? distMovil <= st.radioKm
-                                  : null
-                              }
-                              precioMax={kpis?.max ?? null}
-                              precioProm={kpis?.prom ?? null}
-                              litrosTanque={litrosRef}
-                              enComparativa={st.comparadas.includes(
-                                estacionSheetMovil.numero,
-                              )}
-                              onToggleComparar={() =>
-                                dispatch({
-                                  type: "TOGGLE_COMPARAR",
-                                  numero: estacionSheetMovil.numero,
-                                })
-                              }
-                              onPrev={() => irACarrusel(-1)}
-                              onNext={() => irACarrusel(1)}
-                            />
-                          )
-                        )}
-                      </div>
-                    </div>
-
-                    {estacionesConPrecio.length > marcadores.length && (
-                      <p className="mt-1 text-right text-[11px] text-ink-500">
-                        {marcadores.length} de {estacionesConPrecio.length} estaciones con pin en mapa · todas incluidas en el cálculo{" "}
-                        {kpis ? `(prom. ${formatearPesos(kpis.prom)})` : ""}.
-                      </p>
-                    )}
-                  </div>
-
-                  {/* COLUMN 3 (RIGHT FIXED PANEL ON DESKTOP — ABOVE THE FOLD! + MOBILE 'AHORRO' TAB):
-                      Calculator immediately visible on load + Comparison Panel (2+ stations) or Station Detail */}
-                  <div
-                    className={[
-                      "min-w-0 space-y-3 lg:sticky lg:top-15 lg:col-span-3 xl:col-span-3 lg:max-h-[calc(100dvh-7.75rem)] lg:overflow-y-auto",
-                      vistaMovil === "ahorro" ? "block" : "hidden lg:block",
-                    ].join(" ")}
-                  >
-                    {/* Dedicated Manual Comparison Panel rises to top when 2+ stations are selected */}
-                    {tieneComparativaActiva && (
-                      <ComparisonPanel
-                        items={comparadasItems}
-                        fuel={st.fuel}
-                        calcTipo={st.calc.tipo}
-                        calcMonto={st.calc.monto}
-                        variant="panel"
-                        onRemove={(num) =>
-                          dispatch({ type: "TOGGLE_COMPARAR", numero: num })
+                        onToggleFijar={() =>
+                          dispatch({ type: "TOGGLE_MODO_FIJAR" })
                         }
-                        onClear={() => dispatch({ type: "CLEAR_COMPARAR" })}
-                        onFocusStation={(num) =>
-                          dispatch({ type: "SELECT", numero: num })
-                        }
-                      />
-                    )}
-
-                    {/* Fuel Calculator — visible from first impression on PC without scrolling */}
-                    {calc && (
-                      <FuelCalculator
-                        tipo={st.calc.tipo}
-                        monto={st.calc.monto}
-                        onTipo={(t) => dispatch({ type: "SET_CALC_TIPO", tipo: t })}
-                        onMonto={(n) => dispatch({ type: "SET_CALC_MONTO", monto: n })}
-                        baseNombre={calc.baseNombre}
-                        basePrecio={calc.basePrecio}
-                        esBase={calc.esBase}
-                        onResetBase={() => dispatch({ type: "RESET_BASE" })}
-                        refNombre={calc.refNombre}
-                        refPrecio={calc.refPrecio}
-                        refEsSeleccion={calc.refEsSeleccion}
-                      />
-                    )}
-
-                    {/* Single-station detail card when < 2 stations are being compared */}
-                    {!tieneComparativaActiva && (
-                      <StationDetail
-                        estacion={seleccionada}
-                        categoria={seleccionadaCat}
-                        fuel={st.fuel}
-                        distanciaKm={distanciaSeleccion}
-                        precioMax={kpis?.max ?? null}
-                        precioProm={kpis?.prom ?? null}
-                        litrosRef={litrosRef}
-                        enComparativa={
-                          !!seleccionada && st.comparadas.includes(seleccionada.numero)
-                        }
-                        onToggleComparar={() =>
-                          seleccionada &&
+                        onUbicarme={(lat, lng, fitTs) =>
                           dispatch({
-                            type: "TOGGLE_COMPARAR",
-                            numero: seleccionada.numero,
+                            type: "SET_PUNTO",
+                            punto: { lat, lng, manual: false, fitTs },
                           })
                         }
-                        onClose={seleccionada ? onDeselectEstacion : undefined}
+                        onQuitarPunto={() => dispatch({ type: "CLEAR_PUNTO" })}
+                        onEnfocarMasBarata={enfocarMasBarata}
+                        onTogglePanelComparar={() => {
+                          setSheetCalcMovil(false);
+                          dispatch({
+                            type: "SET_PANEL_COMPARAR",
+                            abierto: !st.panelCompararAbierto,
+                          });
+                        }}
                       />
+                    </div>
+
+                    {/* SINGLE FLOATING STATION CARD (On-Demand on both Mobile & Web) */}
+                    {seleccionada &&
+                      seleccionadaCat &&
+                      !sheetCalcMovil &&
+                      !(
+                        mostrarPanelComparar &&
+                        typeof window !== "undefined" &&
+                        window.innerWidth < 1024
+                      ) && (
+                        <div className="pb-safe absolute inset-x-2.5 bottom-2.5 z-[400] lg:inset-x-auto lg:bottom-4 lg:left-4 lg:w-[370px] lg:pb-0">
+                          <StationDetail
+                            estacion={seleccionada}
+                            categoria={seleccionadaCat}
+                            fuel={st.fuel}
+                            distanciaKm={distanciaSeleccion}
+                            radioKm={st.radioKm}
+                            enComparativa={st.comparadas.includes(
+                              seleccionada.numero,
+                            )}
+                            onToggleComparar={() =>
+                              dispatch({
+                                type: "TOGGLE_COMPARAR",
+                                numero: seleccionada.numero,
+                              })
+                            }
+                            onClose={() => dispatch({ type: "DESELECT" })}
+                          />
+                        </div>
+                      )}
+
+                    {/* MOBILE ON-DEMAND COMPARISON BOTTOM SHEET */}
+                    {mostrarPanelComparar && !sheetCalcMovil && (
+                      <div className="pb-safe absolute inset-x-2.5 bottom-2.5 z-[410] lg:hidden">
+                        <ComparisonPanel
+                          items={comparadasItems}
+                          radioKm={st.radioKm}
+                          fuel={st.fuel}
+                          calcTipo={st.calc.tipo}
+                          calcMonto={st.calc.monto}
+                          variant="sheet"
+                          onRemove={(num) =>
+                            dispatch({ type: "TOGGLE_COMPARAR", numero: num })
+                          }
+                          onClear={() => dispatch({ type: "CLEAR_COMPARAR" })}
+                          onClosePanel={() =>
+                            dispatch({ type: "SET_PANEL_COMPARAR", abierto: false })
+                          }
+                          onFocusStation={(num) => {
+                            dispatch({ type: "SET_PANEL_COMPARAR", abierto: false });
+                            dispatch({ type: "SELECT", numero: num });
+                          }}
+                        />
+                      </div>
+                    )}
+
+                    {/* MOBILE ON-DEMAND TANK CALCULATOR BOTTOM SHEET */}
+                    {sheetCalcMovil && calcData && (
+                      <div className="pb-safe absolute inset-x-2.5 bottom-2.5 z-[420] max-h-[82%] space-y-2 overflow-y-auto overscroll-contain rounded-2xl lg:hidden">
+                        <div className="relative">
+                          <button
+                            type="button"
+                            onClick={() => setSheetCalcMovil(false)}
+                            aria-label="Cerrar calculadora"
+                            className="absolute right-3 top-3 z-10 grid size-7 place-items-center rounded-full border border-sand-200 bg-surface text-ink-500 hover:bg-sand-100 hover:text-ink-900"
+                          >
+                            <IconClose className="size-3.5" />
+                          </button>
+                          <FuelCalculator
+                            tipo={st.calc.tipo}
+                            monto={st.calc.monto}
+                            onTipo={(t) => dispatch({ type: "SET_CALC_TIPO", tipo: t })}
+                            onMonto={(n) =>
+                              dispatch({ type: "SET_CALC_MONTO", monto: n })
+                            }
+                            focoNombre={calcData.focoNombre}
+                            focoPrecio={calcData.focoPrecio}
+                            tieneSeleccionManual={calcData.tieneSeleccionManual}
+                            barataNombre={calcData.barataNombre}
+                            barataPrecio={calcData.barataPrecio}
+                            etiquetaBarata={calcData.etiquetaBarata}
+                            onEnfocarBarata={enfocarMasBarata}
+                          />
+                        </div>
+
+                        {kpis && (
+                          <div className="rounded-[var(--radius-card)] border border-sand-200 bg-surface shadow-md">
+                            <button
+                              type="button"
+                              onClick={() => setEspectroAbierto((v) => !v)}
+                              aria-expanded={espectroAbierto}
+                              className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-medium text-ink-700"
+                            >
+                              <span className="tabular truncate">
+                                Rango municipal: {formatearPesos(kpis.min)} –{" "}
+                                {formatearPesos(kpis.max)} ({kpis.count} est.)
+                              </span>
+                              <IconChevronDown
+                                className={`size-3.5 shrink-0 text-ink-500 transition-transform ${
+                                  espectroAbierto ? "rotate-180" : ""
+                                }`}
+                              />
+                            </button>
+                            {espectroAbierto && (
+                              <div className="border-t border-sand-200 p-1">
+                                <PriceSpectrum
+                                  min={kpis.min}
+                                  prom={kpis.prom}
+                                  max={kpis.max}
+                                  count={kpis.count}
+                                  precioSeleccionado={
+                                    seleccionada ? (seleccionada[st.fuel] as number) : null
+                                  }
+                                  categoriaSeleccionada={seleccionadaCat}
+                                  compacto
+                                />
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
                     )}
                   </div>
                 </div>
 
-                {/* Floating Mobile Comparison Trigger Pill when on 'lista' view with 2+ selected */}
-                {vistaMovil === "lista" && tieneComparativaActiva && (
-                  <div className="pb-safe fixed inset-x-4 bottom-3 z-40 lg:hidden">
-                    <button
-                      type="button"
-                      onClick={() => setVistaMovil("mapa")}
-                      className="flex w-full items-center justify-center gap-2 rounded-full bg-brand-600 py-3 text-sm font-bold text-white shadow-xl"
-                    >
-                      <IconCompare className="size-4" />
-                      Ver comparativa de {comparadasItems.length} estaciones
-                    </button>
-                  </div>
-                )}
-              </>
+                {/* ZONE 2 (DESKTOP RIGHT PANEL — ABOVE THE FOLD):
+                    FuelCalculator + On-Demand ComparisonPanel + Collapsible PriceSpectrum */}
+                <div className="hidden min-w-0 space-y-3 lg:sticky lg:top-15 lg:col-span-4 lg:block lg:max-h-[calc(100dvh-7.25rem)] lg:overflow-y-auto xl:col-span-3">
+                  {mostrarPanelComparar && (
+                    <ComparisonPanel
+                      items={comparadasItems}
+                      radioKm={st.radioKm}
+                      fuel={st.fuel}
+                      calcTipo={st.calc.tipo}
+                      calcMonto={st.calc.monto}
+                      variant="panel"
+                      onRemove={(num) =>
+                        dispatch({ type: "TOGGLE_COMPARAR", numero: num })
+                      }
+                      onClear={() => dispatch({ type: "CLEAR_COMPARAR" })}
+                      onClosePanel={() =>
+                        dispatch({ type: "SET_PANEL_COMPARAR", abierto: false })
+                      }
+                      onFocusStation={(num) =>
+                        dispatch({ type: "SELECT", numero: num })
+                      }
+                    />
+                  )}
+
+                  {calcData && (
+                    <FuelCalculator
+                      tipo={st.calc.tipo}
+                      monto={st.calc.monto}
+                      onTipo={(t) => dispatch({ type: "SET_CALC_TIPO", tipo: t })}
+                      onMonto={(n) => dispatch({ type: "SET_CALC_MONTO", monto: n })}
+                      focoNombre={calcData.focoNombre}
+                      focoPrecio={calcData.focoPrecio}
+                      tieneSeleccionManual={calcData.tieneSeleccionManual}
+                      barataNombre={calcData.barataNombre}
+                      barataPrecio={calcData.barataPrecio}
+                      etiquetaBarata={calcData.etiquetaBarata}
+                      onEnfocarBarata={enfocarMasBarata}
+                    />
+                  )}
+
+                  {/* Secondary Collapsible Municipal Summary (`PriceSpectrum`) */}
+                  {kpis && (
+                    <div className="rounded-[var(--radius-card)] border border-sand-200 bg-surface shadow-xs">
+                      <button
+                        type="button"
+                        onClick={() => setEspectroAbierto((v) => !v)}
+                        aria-expanded={espectroAbierto}
+                        className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-medium text-ink-700 hover:bg-sand-50"
+                      >
+                        <span className="tabular truncate">
+                          Rango municipal: {formatearPesos(kpis.min)} –{" "}
+                          {formatearPesos(kpis.max)} ({kpis.count} est.)
+                        </span>
+                        <IconChevronDown
+                          className={`size-3.5 shrink-0 text-ink-500 transition-transform ${
+                            espectroAbierto ? "rotate-180" : ""
+                          }`}
+                        />
+                      </button>
+
+                      {espectroAbierto && (
+                        <div className="border-t border-sand-200 p-1">
+                          <PriceSpectrum
+                            min={kpis.min}
+                            prom={kpis.prom}
+                            max={kpis.max}
+                            count={kpis.count}
+                            precioSeleccionado={
+                              seleccionada ? (seleccionada[st.fuel] as number) : null
+                            }
+                            categoriaSeleccionada={seleccionadaCat}
+                            compacto
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
             )
           )}
         </div>

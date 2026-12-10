@@ -11,11 +11,6 @@ export function distKm(la1: number, lo1: number, la2: number, lo2: number): numb
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-/** URL de "Cómo llegar" en Google Maps hacia un destino. */
-export function urlComoLlegar(lat: number, lng: number): string {
-  return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
-}
-
 export interface RutaApp {
   id: "google" | "waze" | "apple";
   label: string;

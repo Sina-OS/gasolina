@@ -18,34 +18,38 @@ export interface EstacionComparada {
 
 interface Props {
   items: EstacionComparada[];
+  radioKm: number;
   fuel: TipoCombustible;
   calcTipo: "litros" | "pesos";
   calcMonto: number;
   variant: "panel" | "sheet";
   onRemove: (numero: string) => void;
   onClear: () => void;
+  onClosePanel: () => void;
   onFocusStation?: (numero: string) => void;
 }
 
 /**
- * Dedicated multi-station comparison experience (2–4 manually selected stations).
- * Renders as a clean side panel on Desktop and an interactive collapsible/swipeable
- * Bottom Sheet on Mobile, mirroring the visual clarity of the default min-vs-max card.
+ * Frictionless multi-station comparison panel (works identically for pins inside
+ * or outside the active radius). Supports 1+ stations, collapsible mobile sheet,
+ * and closing the panel without wiping the queued stations.
  */
 export function ComparisonPanel({
   items,
+  radioKm,
   fuel,
   calcTipo,
   calcMonto,
   variant,
   onRemove,
   onClear,
+  onClosePanel,
   onFocusStation,
 }: Props) {
   const [expandido, setExpandido] = useState(true);
   const touchStartY = useRef<number | null>(null);
 
-  if (items.length < 2) return null;
+  if (items.length === 0) return null;
 
   const ordenadas = [...items].sort(
     (a, b) => a.precio - b.precio || (a.distKm ?? 999) - (b.distKm ?? 999),
@@ -78,6 +82,8 @@ export function ComparisonPanel({
   }
 
   const esSheet = variant === "sheet";
+  const ganadoraFuera =
+    ganadora.distKm != null && ganadora.distKm > radioKm;
 
   return (
     <div
@@ -90,7 +96,6 @@ export function ComparisonPanel({
           : "rounded-[var(--radius-card)] p-4 shadow-[var(--shadow-card)]",
       ].join(" ")}
     >
-      {/* Mobile drag handle */}
       {esSheet && (
         <button
           type="button"
@@ -110,15 +115,23 @@ export function ComparisonPanel({
           </span>
           <div className="min-w-0">
             <h3 className="truncate text-sm font-semibold text-ink-900">
-              Comparando {items.length} estaciones
+              Comparativa ({items.length})
             </h3>
             <p className="text-[11px] text-ink-500">
-              Base: {calcTipo === "litros" ? `${montoEfectivo} L` : `$${montoEfectivo} MXN`} · {fuel.toUpperCase()}
+              {calcTipo === "litros" ? `${montoEfectivo} L` : `$${montoEfectivo} MXN`} ·{" "}
+              {fuel.toUpperCase()}
             </p>
           </div>
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={onClear}
+            className="rounded-full border border-sand-300 bg-sand-50 px-2.5 py-1 text-xs font-semibold text-ink-700 hover:bg-sand-100"
+          >
+            Limpiar
+          </button>
           {esSheet && (
             <button
               type="button"
@@ -133,15 +146,16 @@ export function ComparisonPanel({
           )}
           <button
             type="button"
-            onClick={onClear}
-            className="rounded-full border border-sand-300 bg-sand-50 px-2.5 py-1 text-xs font-semibold text-ink-700 hover:bg-sand-100"
+            onClick={onClosePanel}
+            aria-label="Ocultar panel de comparativa"
+            className="grid size-7 place-items-center rounded-full border border-sand-200 bg-surface text-ink-500 hover:bg-sand-100 hover:text-ink-900"
           >
-            Limpiar
+            <IconClose className="size-3.5" />
           </button>
         </div>
       </div>
 
-      {/* Winner Station Box (mirrors FuelCalculator's top card) */}
+      {/* Best Selected Option */}
       <div className="mt-3 rounded-xl border border-price-low/30 bg-sand-50 p-3">
         <div className="flex items-start justify-between gap-2">
           <button
@@ -150,14 +164,16 @@ export function ComparisonPanel({
             className="min-w-0 text-left"
           >
             <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-price-low">
-              ★ Mejor opción seleccionada
+              {items.length > 1 ? "★ Mejor opción elegida" : "1.ª estación elegida"}
             </span>
             <p className="mt-0.5 truncate text-sm font-semibold text-ink-900">
               {ganadora.estacion.nombre}
             </p>
             <p className="truncate text-xs text-ink-500">
               {formatearPesos(ganadora.precio)}/L
-              {ganadora.distKm != null ? ` · A ${ganadora.distKm.toFixed(1)} km` : ""}
+              {ganadora.distKm != null
+                ? ` · ${ganadora.distKm.toFixed(1)} km${ganadoraFuera ? " (fuera)" : ""}`
+                : ""}
             </p>
           </button>
 
@@ -167,13 +183,13 @@ export function ComparisonPanel({
                 {textoCostoGanadora}
               </span>
               <span className="text-[10px] text-ink-500">
-                {calcTipo === "litros" ? `por ${montoEfectivo} L` : "rendimiento"}
+                {calcTipo === "litros" ? `en ${montoEfectivo} L` : "rendimiento"}
               </span>
             </div>
             <button
               type="button"
               onClick={() => onRemove(ganadora.estacion.numero)}
-              aria-label={`Quitar ${ganadora.estacion.nombre} de la comparativa`}
+              aria-label={`Quitar ${ganadora.estacion.nombre}`}
               className="grid size-6 place-items-center rounded-full text-ink-500 hover:bg-sand-200 hover:text-ink-900"
             >
               <IconClose className="size-3.5" />
@@ -195,24 +211,28 @@ export function ComparisonPanel({
           )}
       </div>
 
-      {/* Head-to-Head Challenger Cards */}
-      {expandido ? (
+      {items.length === 1 ? (
+        <p className="mt-2.5 rounded-xl border border-dashed border-sand-300 px-3 py-2 text-center text-xs text-ink-500">
+          Toca cualquier otro pin en el mapa y pulsa <strong>«Comparar»</strong> para ver la diferencia.
+        </p>
+      ) : expandido ? (
         <div className="mt-2 max-h-56 space-y-2 overflow-y-auto overscroll-contain pr-0.5">
           {retadoras.map((item) => {
             const diffLitro = item.precio - ganadora.precio;
             const mismoPrecio = Math.abs(diffLitro) < 0.005;
+            const fuera = item.distKm != null && item.distKm > radioKm;
 
             let etiquetaDelta = "";
             if (mismoPrecio) {
               etiquetaDelta = "Mismo precio por litro";
             } else if (calcTipo === "litros") {
               const extraMxn = diffLitro * montoEfectivo;
-              const pct = ((extraMxn / (ganadora.precio * montoEfectivo)) * 100).toFixed(1);
-              etiquetaDelta = `Ahorras ${formatearPesos(extraMxn)} (${pct}%) eligiendo la mejor opción`;
+              const pct = ((extraMxn / (item.precio * montoEfectivo)) * 100).toFixed(1);
+              etiquetaDelta = `Ahorras ${formatearPesos(extraMxn)} (${pct}%) en la mejor opción`;
             } else {
               const litrosItem = montoEfectivo / item.precio;
-              const litrosMenos = costoGanadora - litrosItem;
-              etiquetaDelta = `Te rinde ${litrosMenos.toFixed(2)} L más en la mejor opción`;
+              const litrosMas = costoGanadora - litrosItem;
+              etiquetaDelta = `+${litrosMas.toFixed(2)} L más en la mejor opción`;
             }
 
             const costoItemTxt =
@@ -236,7 +256,9 @@ export function ComparisonPanel({
                     </p>
                     <p className="truncate text-[11px] text-ink-500">
                       {formatearPesos(item.precio)}/L
-                      {item.distKm != null ? ` · A ${item.distKm.toFixed(1)} km` : ""}
+                      {item.distKm != null
+                        ? ` · ${item.distKm.toFixed(1)} km${fuera ? " (fuera)" : ""}`
+                        : ""}
                     </p>
                   </button>
 
@@ -247,7 +269,7 @@ export function ComparisonPanel({
                     <button
                       type="button"
                       onClick={() => onRemove(item.estacion.numero)}
-                      aria-label={`Quitar ${item.estacion.nombre} de la comparativa`}
+                      aria-label={`Quitar ${item.estacion.nombre}`}
                       className="grid size-6 place-items-center rounded-full text-ink-500 hover:bg-sand-100 hover:text-ink-900"
                     >
                       <IconClose className="size-3.5" />
@@ -271,8 +293,8 @@ export function ComparisonPanel({
         </div>
       ) : (
         <p className="tabular mt-2 text-xs font-semibold text-price-low">
-          Toca para ver desglose vs. {retadoras.length}{" "}
-          {retadoras.length === 1 ? "estación" : "estaciones"} más
+          Toca para desplegar {retadoras.length}{" "}
+          {retadoras.length === 1 ? "estación comparada" : "estaciones comparadas"}
         </p>
       )}
     </div>
