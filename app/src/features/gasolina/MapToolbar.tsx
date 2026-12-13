@@ -1,56 +1,53 @@
 import { useEffect, useState } from "preact/hooks";
 
-import { COLOR_CATEGORIA, type Categoria } from "@/lib/precios";
 import {
+  IconCalculator,
   IconCheck,
   IconCompare,
   IconPin,
   IconTarget,
 } from "@/components/ui/icons";
 import { guardarCoordsUsuario } from "@/hooks/useUbicacion";
-import type { ModoOrden } from "@/features/gasolina/useGasolinaState";
-
-const CATEGORIAS: Categoria[] = ["Barato", "Promedio", "Caro"];
 
 interface Props {
-  orden: ModoOrden;
   radioKm: 2 | 5;
-  filtroCategoria: Categoria | null;
   modoFijar: boolean;
-  modoComparar: boolean;
-  comparadasCount: number;
   tienePunto: boolean;
-  onOrdenChange: (orden: ModoOrden) => void;
+  comparadasCount: number;
+  panelCompararAbierto: boolean;
+  mostrarBotonComparativa: boolean;
+  etiquetaTanqueMovil: string | null;
+  calcMovilAbierta: boolean;
   onRadioChange: (radioKm: 2 | 5) => void;
-  onToggleFiltro: (c: Categoria) => void;
   onToggleFijar: () => void;
-  onToggleModoComparar: () => void;
-  onUbicarme: (lat: number, lng: number, esManual: boolean, zoomTs: number) => void;
+  onUbicarme: (lat: number, lng: number, fitTs: number) => void;
   onQuitarPunto: () => void;
+  onEnfocarMasBarata: () => void;
+  onTogglePanelComparar: () => void;
+  onToggleCalcMovil: () => void;
 }
 
 /**
- * Interactive floating overlay controls living directly over the Map:
- * - Unified ranking/proximity selector ("Más baratas" | "Cerca ≤ 2 km")
- * - "Mi GPS" (triggers immediate pan + zoom-in to level 16)
- * - Manual reference point ("Fijar punto") & Multi-station compare toggle
- * - Category filter pills
+ * Zero-scroll on-map floating controls (v1.2 Ergonomics Contract):
+ * - Top-Left: Signature Emerald + Gold `★ Más barata` pill + Mobile live tank pill (`40 L · $915`)
+ * - Top-Right Corner Cluster: Compact vertical FABs for GPS, Search Radius (`2/5 km`), and Reference Pin
  */
 export function MapToolbar({
-  orden,
   radioKm,
-  filtroCategoria,
   modoFijar,
-  modoComparar,
-  comparadasCount,
   tienePunto,
-  onOrdenChange,
+  comparadasCount,
+  panelCompararAbierto,
+  mostrarBotonComparativa,
+  etiquetaTanqueMovil,
+  calcMovilAbierta,
   onRadioChange,
-  onToggleFiltro,
   onToggleFijar,
-  onToggleModoComparar,
   onUbicarme,
   onQuitarPunto,
+  onEnfocarMasBarata,
+  onTogglePanelComparar,
+  onToggleCalcMovil,
 }: Props) {
   const [buscando, setBuscando] = useState(false);
   const [avisoGeo, setAvisoGeo] = useState<string | null>(null);
@@ -63,7 +60,7 @@ export function MapToolbar({
 
   function ubicarme() {
     if (!navigator.geolocation) {
-      setAvisoGeo("Tu navegador no soporta GPS. Usa «Fijar punto» en el mapa.");
+      setAvisoGeo("Sin soporte GPS. Usa «Fijar» tocando el mapa.");
       return;
     }
     setBuscando(true);
@@ -72,167 +69,129 @@ export function MapToolbar({
       (pos) => {
         setBuscando(false);
         guardarCoordsUsuario(pos.coords.latitude, pos.coords.longitude);
-        onUbicarme(pos.coords.latitude, pos.coords.longitude, false, Date.now());
+        onUbicarme(pos.coords.latitude, pos.coords.longitude, Date.now());
       },
       () => {
         setBuscando(false);
-        setAvisoGeo("Sin permiso o señal GPS. Toca «Fijar punto» y marca tu ubicación.");
+        setAvisoGeo("Sin señal GPS. Toca «Fijar» para elegir tu referencia.");
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 },
     );
   }
 
-  function activarModoCerca() {
-    if (tienePunto) {
-      onOrdenChange("cerca");
-    } else {
-      onOrdenChange("cerca");
-      ubicarme();
-    }
-  }
-
-  const chipBase =
-    "glass shrink-0 inline-flex items-center gap-1.5 rounded-full border border-sand-300/90 px-3 py-1.5 text-xs font-semibold text-ink-900 shadow-sm transition-colors hover:bg-surface";
+  const fabBase =
+    "glass inline-flex items-center gap-1.5 rounded-full border border-sand-300/90 px-2.5 py-1.5 text-xs font-semibold text-ink-900 shadow-sm transition-colors hover:bg-surface sm:px-3";
 
   return (
     <div className="pointer-events-none space-y-1.5">
-      {/* Row 1: Unified Mode Switcher ("Más baratas" vs "Cerca ≤ X km") + GPS Zoom + Compare */}
-      <div className="no-scrollbar pointer-events-auto flex items-center gap-1.5 overflow-x-auto pb-0.5">
-        {/* Ranking / Proximity Segmented Overlay Control */}
-        <div
-          className="glass flex shrink-0 items-center gap-0.5 rounded-full border border-sand-300/90 p-0.5 shadow-sm"
-          role="group"
-          aria-label="Modo de ordenamiento en mapa y carrusel"
-        >
+      <div className="flex items-start justify-between gap-2">
+        {/* TOP-LEFT CLUSTER: ★ Más barata + Mobile Live Tank Pill + Reopen Comparativa */}
+        <div className="pointer-events-auto flex min-w-0 flex-wrap items-center gap-1.5">
           <button
             type="button"
-            onClick={() => onOrdenChange("precio")}
-            aria-pressed={orden === "precio"}
-            className={[
-              "rounded-full px-3 py-1 text-xs font-semibold transition-colors",
-              orden === "precio"
-                ? "bg-brand-600 text-white shadow-xs"
-                : "text-ink-700 hover:bg-surface/80",
-            ].join(" ")}
+            onClick={onEnfocarMasBarata}
+            className="inline-flex items-center gap-1.5 rounded-full border border-amber-200/80 bg-[#0d8259] px-3 py-1.5 text-xs font-bold text-white shadow-md transition-transform hover:bg-[#0a6e4b] active:scale-95 dark:bg-[#059669] dark:hover:bg-[#047857]"
           >
-            Más baratas
+            <span className="text-star-gold" aria-hidden="true">
+              ★
+            </span>
+            <span>Más barata</span>
           </button>
-          <button
-            type="button"
-            onClick={activarModoCerca}
-            aria-pressed={orden === "cerca"}
-            className={[
-              "rounded-full px-3 py-1 text-xs font-semibold transition-colors",
-              orden === "cerca"
-                ? "bg-brand-600 text-white shadow-xs"
-                : "text-ink-700 hover:bg-surface/80",
-            ].join(" ")}
-          >
-            Cerca (≤{radioKm}&nbsp;km)
-          </button>
+
+          {etiquetaTanqueMovil && (
+            <button
+              type="button"
+              onClick={onToggleCalcMovil}
+              aria-expanded={calcMovilAbierta}
+              className={[
+                "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-semibold shadow-sm transition-colors lg:hidden",
+                calcMovilAbierta
+                  ? "border-brand-600 bg-brand-600 text-white"
+                  : "glass border-sand-300/90 text-ink-900 hover:bg-surface",
+              ].join(" ")}
+            >
+              <IconCalculator className="size-3.5 text-brand-600 dark:text-brand-300" />
+              <span className="tabular">{etiquetaTanqueMovil}</span>
+            </button>
+          )}
+
+          {mostrarBotonComparativa && comparadasCount >= 2 && (
+            <button
+              type="button"
+              onClick={onTogglePanelComparar}
+              aria-pressed={panelCompararAbierto}
+              className={[
+                fabBase,
+                panelCompararAbierto
+                  ? "!border-brand-600 !bg-brand-600 !text-white"
+                  : "!border-brand-600/50 !bg-brand-50 !text-brand-700 dark:!text-brand-200",
+              ].join(" ")}
+            >
+              <IconCompare className="size-3.5" />
+              <span className="tabular">Comparativa ({comparadasCount})</span>
+            </button>
+          )}
         </div>
 
-        {/* Radius toggle (2 km / 5 km) when proximity mode is active */}
-        {orden === "cerca" && tienePunto && (
+        {/* TOP-RIGHT CORNER ACTION CLUSTER: GPS + Radius + Reference Pin */}
+        <div className="pointer-events-auto flex shrink-0 flex-col items-end gap-1.5 sm:flex-row sm:items-center">
           <button
             type="button"
-            onClick={() => onRadioChange(radioKm === 2 ? 5 : 2)}
-            title="Cambiar radio de búsqueda cercana"
-            className={chipBase}
+            className={fabBase}
+            onClick={ubicarme}
+            disabled={buscando}
+            title="Centrar en mi ubicación GPS"
           >
-            Radio: {radioKm === 2 ? "2 km ▸ 5 km" : "5 km ▸ 2 km"}
+            <IconPin className="size-3.5 text-brand-600 dark:text-brand-300" />
+            <span>{buscando ? "Ubicando…" : "Mi GPS"}</span>
           </button>
-        )}
 
-        {/* Mi GPS — centers AND zooms in to street level (zoom 16) */}
-        <button
-          type="button"
-          className={chipBase}
-          onClick={ubicarme}
-          disabled={buscando}
-        >
-          <IconPin className="size-3.5 text-brand-600 dark:text-brand-300" />
-          {buscando ? "Ubicando…" : "Mi GPS"}
-        </button>
-
-        <button
-          type="button"
-          className={[
-            chipBase,
-            modoFijar ? "!border-brand-600 !bg-brand-600 !text-white" : "",
-          ].join(" ")}
-          onClick={onToggleFijar}
-          aria-pressed={modoFijar}
-        >
-          {modoFijar ? <IconCheck className="size-3.5" /> : <IconTarget className="size-3.5" />}
-          {modoFijar ? "Toca el mapa" : "Fijar punto"}
-        </button>
-
-        {tienePunto && (
-          <button type="button" className={chipBase} onClick={onQuitarPunto}>
-            × Punto
-          </button>
-        )}
-
-        {/* Multi-station Compare Mode Toggle */}
-        <button
-          type="button"
-          onClick={onToggleModoComparar}
-          aria-pressed={modoComparar || comparadasCount > 0}
-          className={[
-            chipBase,
-            modoComparar || comparadasCount >= 2
-              ? "!border-brand-600 !bg-brand-600 !text-white"
-              : comparadasCount === 1
-                ? "!border-brand-600 !bg-brand-50 !text-brand-700 dark:!text-brand-200"
-                : "",
-          ].join(" ")}
-        >
-          <IconCompare className="size-3.5" />
-          {comparadasCount > 0 ? `Comparar (${comparadasCount})` : "Comparar"}
-        </button>
-
-        {/* Price Category Filter */}
-        <div className="glass flex shrink-0 items-center gap-0.5 rounded-full border border-sand-300/90 p-0.5 shadow-sm">
-          {CATEGORIAS.map((c) => {
-            const activo = filtroCategoria === c;
-            const opacado = filtroCategoria !== null && !activo;
-            return (
+          <div className="flex items-center gap-1">
+            {tienePunto && (
               <button
-                key={c}
                 type="button"
-                onClick={() => onToggleFiltro(c)}
-                aria-pressed={activo}
-                className={[
-                  "flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold transition-opacity",
-                  activo ? "bg-surface text-ink-900 shadow-xs" : "text-ink-700",
-                  opacado ? "opacity-45" : "",
-                ].join(" ")}
+                onClick={() => onRadioChange(radioKm === 2 ? 5 : 2)}
+                title="Alternar radio de búsqueda entre 2 km y 5 km"
+                className={`${fabBase} tabular`}
               >
-                <span
-                  className="inline-block size-2 rounded-full"
-                  style={{ background: COLOR_CATEGORIA[c] }}
-                  aria-hidden="true"
-                />
-                {c}
+                {radioKm}&nbsp;km
               </button>
-            );
-          })}
+            )}
+
+            <button
+              type="button"
+              className={[
+                fabBase,
+                modoFijar ? "!border-brand-600 !bg-brand-600 !text-white" : "",
+              ].join(" ")}
+              onClick={onToggleFijar}
+              aria-pressed={modoFijar}
+              title={tienePunto ? "Mover punto de referencia" : "Fijar punto de referencia en el mapa"}
+            >
+              {modoFijar ? (
+                <IconCheck className="size-3.5" />
+              ) : (
+                <IconTarget className="size-3.5" />
+              )}
+              <span>
+                {modoFijar ? "Toca mapa" : tienePunto ? "Mover" : "Fijar"}
+              </span>
+            </button>
+
+            {tienePunto && (
+              <button
+                type="button"
+                aria-label="Quitar punto de referencia"
+                title="Quitar punto de referencia"
+                className="glass grid size-7 place-items-center rounded-full border border-sand-300/90 text-xs font-bold text-ink-700 shadow-sm hover:bg-surface hover:text-ink-900"
+                onClick={onQuitarPunto}
+              >
+                ×
+              </button>
+            )}
+          </div>
         </div>
       </div>
-
-      {/* Helper notice when 1 station is queued for manual comparison */}
-      {(modoComparar || comparadasCount === 1) && comparadasCount < 2 && (
-        <p
-          role="status"
-          aria-live="polite"
-          className="glass pointer-events-auto inline-block rounded-xl border border-brand-600/30 px-3 py-1 text-xs font-semibold text-brand-700 shadow-sm dark:text-brand-200"
-        >
-          {comparadasCount === 0
-            ? "Modo comparar activo: toca 2 o más estaciones en el mapa o la lista."
-            : "1 estación elegida · toca otra estación para abrir la comparativa."}
-        </p>
-      )}
 
       {avisoGeo && (
         <p

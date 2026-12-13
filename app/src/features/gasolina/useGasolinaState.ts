@@ -1,14 +1,13 @@
 import { useReducer } from "preact/hooks";
 
-import type { Categoria } from "@/lib/precios";
 import type { TipoCombustible } from "@/lib/types";
 
 export interface PuntoUsuario {
   lat: number;
   lng: number;
   manual: boolean;
-  /** Timestamp that triggers an explicit zoom-in (level 16) on the map. */
-  zoomTs?: number;
+  /** Timestamp that triggers balanced `fitBounds` around the active search radius. */
+  fitTs?: number;
 }
 
 export interface CalcState {
@@ -16,162 +15,288 @@ export interface CalcState {
   monto: number;
 }
 
-export type ModoOrden = "precio" | "cerca";
+export interface PreviewMapa {
+  numero: string;
+  ts: number;
+}
 
 export interface GasolinaState {
   fuel: TipoCombustible;
-  orden: ModoOrden;
   radioKm: 2 | 5;
-  filtroCategoria: Categoria | null;
+  /** Focused station driving the floating card & FuelCalculator (100% decoupled from `comparadas`). */
   seleccionadoNumero: string | null;
+  /** Non-destructive map pan/highlight target (e.g. previewing `★ La más barata` from FuelCalculator). */
+  previewMapa: PreviewMapa | null;
+  /** True after clicking empty map background: collapses open price capsules to simple dots. */
+  etiquetasColapsadas: boolean;
+  /** Manually added stations for comparison (capped at 4, inside or outside search radius). */
   comparadas: string[];
-  modoComparar: boolean;
-  baseNumero: string | null;
+  /** Armed when waiting for the next map pin tap (`1/4` -> `2/4`, or after `+ Agregar otra`). */
+  comparandoEncadenado: boolean;
+  /** Controls visibility of `ComparisonPanel` without hijacking map clicks. */
+  panelCompararAbierto: boolean;
   punto: PuntoUsuario | null;
   modoFijar: boolean;
   calc: CalcState;
 }
 
+export const MAX_COMPARADAS = 4;
+
 export const estadoInicial: GasolinaState = {
   fuel: "magna",
-  orden: "precio",
   radioKm: 2,
-  filtroCategoria: null,
   seleccionadoNumero: null,
+  previewMapa: null,
+  etiquetasColapsadas: false,
   comparadas: [],
-  modoComparar: false,
-  baseNumero: null,
+  comparandoEncadenado: false,
+  panelCompararAbierto: false,
   punto: null,
   modoFijar: false,
   calc: { tipo: "litros", monto: 40 },
 };
 
-const MAX_COMPARADAS = 4;
-
 export type Accion =
   | { type: "SET_FUEL"; fuel: TipoCombustible }
-  | { type: "SET_ORDEN"; orden: ModoOrden }
   | { type: "SET_RADIO"; radioKm: 2 | 5 }
-  | { type: "TOGGLE_FILTRO"; categoria: Categoria }
-  | { type: "SELECT"; numero: string }
+  | { type: "SELECT"; numero: string; esMovil?: boolean }
+  | { type: "FOCUS_DESDE_COMPARATIVA"; numero: string; esMovil: boolean }
+  | { type: "PREVIEW_MAPA"; numero: string }
   | { type: "DESELECT" }
+  | { type: "EMPTY_MAP_CLICK" }
+  | { type: "WAKE_LABELS" }
   | { type: "TOGGLE_COMPARAR"; numero: string }
-  | { type: "TOGGLE_MODO_COMPARAR" }
+  | { type: "ARMAR_AGREGAR_OTRA"; esMovil: boolean }
+  | { type: "CANCELAR_ENCADENADO" }
+  | { type: "SET_PANEL_COMPARAR"; abierto: boolean }
   | { type: "CLEAR_COMPARAR" }
-  | { type: "SET_PUNTO"; punto: PuntoUsuario; activarCerca?: boolean }
+  | { type: "SET_PUNTO"; punto: PuntoUsuario }
   | { type: "CLEAR_PUNTO" }
   | { type: "TOGGLE_MODO_FIJAR" }
-  | { type: "SET_BASE"; numero: string }
-  | { type: "RESET_BASE" }
   | { type: "SET_CALC_TIPO"; tipo: "litros" | "pesos" }
   | { type: "SET_CALC_MONTO"; monto: number }
-  | { type: "CHANGE_MUNICIPIO" }
-  | { type: "RESET" };
+  | { type: "CHANGE_MUNICIPIO" };
 
 function reducer(state: GasolinaState, a: Accion): GasolinaState {
   switch (a.type) {
     case "SET_FUEL":
+      // Preserves `comparadas` & `panelCompararAbierto` so unavailable-fuel stations stay visible as "No vende X"
       return {
         ...state,
         fuel: a.fuel,
         seleccionadoNumero: null,
-        baseNumero: null,
+        previewMapa: null,
+        comparandoEncadenado: false,
+        etiquetasColapsadas: false,
       };
-    case "SET_ORDEN":
-      return { ...state, orden: a.orden };
     case "SET_RADIO":
-      return { ...state, radioKm: a.radioKm };
-    case "TOGGLE_FILTRO":
       return {
         ...state,
-        filtroCategoria: state.filtroCategoria === a.categoria ? null : a.categoria,
+        radioKm: a.radioKm,
+        etiquetasColapsadas: false,
+        punto: state.punto ? { ...state.punto, fitTs: Date.now() } : null,
       };
     case "SELECT": {
-      // If user is in multi-compare mode (or picked 1 station waiting for a 2nd), map/card clicks build comparison
-      if (state.modoComparar || state.comparadas.length === 1) {
-        const existe = state.comparadas.includes(a.numero);
-        const nuevas = existe
-          ? state.comparadas.filter((x) => x !== a.numero)
-          : [...state.comparadas, a.numero].slice(-MAX_COMPARADAS);
+      if (state.comparandoEncadenado) {
+        if (state.comparadas.includes(a.numero)) {
+          if (state.comparadas.length >= 2) {
+            return {
+              ...state,
+              comparandoEncadenado: false,
+              panelCompararAbierto: true,
+              seleccionadoNumero: null,
+              previewMapa: null,
+              etiquetasColapsadas: false,
+            };
+          }
+          return {
+            ...state,
+            previewMapa: { numero: a.numero, ts: Date.now() },
+            etiquetasColapsadas: false,
+          };
+        }
+        if (state.comparadas.length >= MAX_COMPARADAS) {
+          return {
+            ...state,
+            comparandoEncadenado: false,
+            panelCompararAbierto: true,
+          };
+        }
+        const nuevas = [...state.comparadas, a.numero];
+        const listoParaPanel = nuevas.length >= 2;
         return {
           ...state,
           comparadas: nuevas,
-          seleccionadoNumero: a.numero,
+          // Smart auto-disarm once 2/4 (or 3/4, 4/4) is picked
+          comparandoEncadenado: !listoParaPanel,
+          panelCompararAbierto: listoParaPanel,
+          seleccionadoNumero: null,
+          previewMapa: null,
+          etiquetasColapsadas: false,
         };
       }
-      return { ...state, seleccionadoNumero: a.numero };
+
+      return {
+        ...state,
+        seleccionadoNumero: a.numero,
+        previewMapa: { numero: a.numero, ts: Date.now() },
+        etiquetasColapsadas: false,
+        // On mobile, tapping a map pin minimizes ComparisonPanel beneath StationDetail
+        panelCompararAbierto: a.esMovil ? false : state.panelCompararAbierto,
+      };
     }
+    case "FOCUS_DESDE_COMPARATIVA":
+      return {
+        ...state,
+        seleccionadoNumero: a.numero,
+        previewMapa: { numero: a.numero, ts: Date.now() },
+        comparandoEncadenado: false,
+        etiquetasColapsadas: false,
+        // Mobile minimizes ComparisonPanel into the docked bar beneath StationDetail; Web keeps right sidebar open
+        panelCompararAbierto: a.esMovil ? false : state.panelCompararAbierto,
+      };
+    case "PREVIEW_MAPA":
+      // Non-destructive pan/highlight: never overwrites `seleccionadoNumero`
+      return {
+        ...state,
+        previewMapa: { numero: a.numero, ts: Date.now() },
+        etiquetasColapsadas: false,
+      };
     case "DESELECT":
-      return { ...state, seleccionadoNumero: null };
+      return {
+        ...state,
+        seleccionadoNumero: null,
+        previewMapa: null,
+      };
+    case "EMPTY_MAP_CLICK":
+      // Visual soft reset: closes floating card, cancels armed chaining & collapses price labels, preserving `comparadas`
+      return {
+        ...state,
+        seleccionadoNumero: null,
+        previewMapa: null,
+        comparandoEncadenado: false,
+        etiquetasColapsadas: true,
+      };
+    case "WAKE_LABELS":
+      return state.etiquetasColapsadas
+        ? { ...state, etiquetasColapsadas: false }
+        : state;
     case "TOGGLE_COMPARAR": {
       const existe = state.comparadas.includes(a.numero);
-      const nuevas = existe
-        ? state.comparadas.filter((x) => x !== a.numero)
-        : [...state.comparadas, a.numero].slice(-MAX_COMPARADAS);
+      if (existe) {
+        const nuevas = state.comparadas.filter((x) => x !== a.numero);
+        return {
+          ...state,
+          comparadas: nuevas,
+          comparandoEncadenado: false,
+          panelCompararAbierto:
+            nuevas.length < 2 ? false : state.panelCompararAbierto,
+        };
+      }
+      if (state.comparadas.length >= MAX_COMPARADAS) {
+        return state;
+      }
+      const nuevas = [...state.comparadas, a.numero];
+      if (nuevas.length === 1) {
+        // 1/4 picked -> arm chained mode & clear floating card so map is free for pin 2/4
+        return {
+          ...state,
+          comparadas: nuevas,
+          comparandoEncadenado: true,
+          panelCompararAbierto: false,
+          seleccionadoNumero: null,
+          previewMapa: null,
+        };
+      }
+      // 2/4..4/4 picked via card button -> auto-open ComparisonPanel & auto-disarm
       return {
         ...state,
         comparadas: nuevas,
-        modoComparar: nuevas.length > 0 ? state.modoComparar : false,
+        comparandoEncadenado: false,
+        panelCompararAbierto: true,
+        seleccionadoNumero: null,
+        previewMapa: null,
       };
     }
-    case "TOGGLE_MODO_COMPARAR": {
-      const nextModo = !state.modoComparar;
-      // Seed comparison with currently selected station if turning on compare mode
-      const seed =
-        nextModo && state.comparadas.length === 0 && state.seleccionadoNumero
-          ? [state.seleccionadoNumero]
-          : state.comparadas;
-      return { ...state, modoComparar: nextModo, comparadas: seed };
-    }
+    case "ARMAR_AGREGAR_OTRA":
+      if (state.comparadas.length >= MAX_COMPARADAS) return state;
+      return {
+        ...state,
+        comparandoEncadenado: true,
+        panelCompararAbierto: a.esMovil ? false : state.panelCompararAbierto,
+        seleccionadoNumero: null,
+        previewMapa: null,
+        etiquetasColapsadas: false,
+      };
+    case "CANCELAR_ENCADENADO":
+      if (state.comparadas.length < 2) {
+        return {
+          ...state,
+          comparadas: [],
+          comparandoEncadenado: false,
+          panelCompararAbierto: false,
+        };
+      }
+      return {
+        ...state,
+        comparandoEncadenado: false,
+        panelCompararAbierto: true,
+      };
+    case "SET_PANEL_COMPARAR":
+      return {
+        ...state,
+        comparandoEncadenado: false,
+        panelCompararAbierto: a.abierto && state.comparadas.length > 0,
+      };
     case "CLEAR_COMPARAR":
-      return { ...state, comparadas: [], modoComparar: false };
+      return {
+        ...state,
+        comparadas: [],
+        comparandoEncadenado: false,
+        panelCompararAbierto: false,
+      };
     case "SET_PUNTO":
       return {
         ...state,
         punto: a.punto,
         modoFijar: false,
-        orden: a.activarCerca !== false ? "cerca" : state.orden,
+        etiquetasColapsadas: false,
       };
     case "CLEAR_PUNTO":
       return {
         ...state,
         punto: null,
-        orden: state.orden === "cerca" ? "precio" : state.orden,
+        modoFijar: false,
       };
     case "TOGGLE_MODO_FIJAR":
-      return { ...state, modoFijar: !state.modoFijar };
-    case "SET_BASE":
       return {
         ...state,
-        baseNumero: a.numero,
-        seleccionadoNumero:
-          state.seleccionadoNumero === a.numero ? null : state.seleccionadoNumero,
+        modoFijar: !state.modoFijar,
       };
-    case "RESET_BASE":
-      return { ...state, baseNumero: null };
     case "SET_CALC_TIPO":
       return {
         ...state,
         calc: { tipo: a.tipo, monto: a.tipo === "litros" ? 40 : 500 },
       };
     case "SET_CALC_MONTO":
-      return { ...state, calc: { ...state.calc, monto: a.monto } };
+      return {
+        ...state,
+        calc: { ...state.calc, monto: a.monto },
+      };
     case "CHANGE_MUNICIPIO": {
       const gpsActivo = state.punto && !state.punto.manual ? state.punto : null;
       return {
         ...state,
-        filtroCategoria: null,
         seleccionadoNumero: null,
+        previewMapa: null,
+        etiquetasColapsadas: false,
         comparadas: [],
-        modoComparar: false,
-        baseNumero: null,
+        comparandoEncadenado: false,
+        panelCompararAbierto: false,
         modoFijar: false,
         punto: gpsActivo,
-        orden: gpsActivo ? "cerca" : "precio",
       };
     }
-    case "RESET":
-      return estadoInicial;
     default:
       return state;
   }

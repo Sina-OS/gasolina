@@ -66,3 +66,61 @@ export function capitalizar(texto: string): string {
     })
     .join(" ");
 }
+
+const SUFIJOS_FISCALES_RE =
+  /[\s,;-]*(?:S\.?\s*A\.?\s*P\.?\s*I\.?\s*DE\s*C\.?\s*V\.?|S\.?\s*A\.?\s*DE\s*C\.?\s*V\.?|S\.?\s*DE\s*R\.?\s*L\.?(?:\s*DE\s*C\.?\s*V\.?)?|S\.?\s*E\s*N\s*C\.?(?:\s*POR\s*A\.?)?|S\.?\s*A\.?|S\.?\s*C\.?)[\s.]*$/i;
+
+const SIGLAS_MAYUSCULAS = new Set([
+  "pemex",
+  "bp",
+  "oxxo",
+  "shell",
+  "mobil",
+  "arco",
+  "g500",
+  "total",
+  "chevron",
+  "texaco",
+  "repsol",
+  "valero",
+  "gulf",
+  "kpetrom",
+  "redco",
+  "windstar",
+  "orsan",
+  "hidrosina",
+  "rendichicas",
+  "vip",
+  "gp",
+  "z3",
+  "cf",
+  "ii",
+  "iii",
+  "iv",
+]);
+
+/**
+ * Presentation-only station name cleaner: strips ALL-CAPS CNE corporate legalese
+ * (`S.A. DE C.V.`, `S. DE R.L. DE C.V.`) and applies Spanish title-casing while
+ * preserving brand acronyms (`PEMEX`, `BP`, `OXXO`, `Z3`, etc.).
+ */
+export function formatearNombreEstacion(raw: string | null | undefined, fallback = "Estación"): string {
+  if (!raw) return fallback;
+  let limpio = raw.trim().replace(SUFIJOS_FISCALES_RE, "").replace(/[,;.\-\s]+$/, "").trim();
+  if (!limpio) limpio = raw.trim();
+
+  return limpio
+    .toLowerCase()
+    .split(/\s+/)
+    .map((palabra, idx) => {
+      const alfanum = palabra.replace(/[^\p{L}\p{N}]/gu, "");
+      if (SIGLAS_MAYUSCULAS.has(alfanum)) {
+        return palabra.toUpperCase();
+      }
+      if (idx > 0 && PARTICULAS_MINUSCULAS.has(palabra)) {
+        return palabra;
+      }
+      return palabra.replace(/^\p{L}/u, (c) => c.toUpperCase());
+    })
+    .join(" ");
+}

@@ -37,16 +37,6 @@ export function IconCheck({ className = "" }: IconProps) {
   );
 }
 
-export function IconRoute({ className = "" }: IconProps) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" className={`${base} ${className}`} aria-hidden="true">
-      <path d="M6 3 3 6l3 3" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M3 6h9a4 4 0 0 1 4 4v0a4 4 0 0 1-4 4H8a4 4 0 0 0-4 4v1" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="19" cy="19" r="2.4" stroke="currentColor" strokeWidth="1.6" />
-    </svg>
-  );
-}
-
 export function IconSun({ className = "" }: IconProps) {
   return (
     <svg viewBox="0 0 24 24" fill="none" className={`${base} ${className}`} aria-hidden="true">
@@ -120,26 +110,6 @@ export function IconClose({ className = "" }: IconProps) {
   );
 }
 
-export function IconMap({ className = "" }: IconProps) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" className={`${base} ${className}`} aria-hidden="true">
-      <path d="M3.5 6.2 9 4l6 2.2L20.5 4v13.8L15 20l-6-2.2-5.5 2.2V6.2Z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
-      <path d="M9 4v13.8M15 6.2V20" stroke="currentColor" strokeWidth="1.5" />
-    </svg>
-  );
-}
-
-export function IconList({ className = "" }: IconProps) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" className={`${base} ${className}`} aria-hidden="true">
-      <path d="M8.5 6.5h11.5M8.5 12h11.5M8.5 17.5h11.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
-      <circle cx="4.5" cy="6.5" r="1.2" fill="currentColor" />
-      <circle cx="4.5" cy="12" r="1.2" fill="currentColor" />
-      <circle cx="4.5" cy="17.5" r="1.2" fill="currentColor" />
-    </svg>
-  );
-}
-
 export function IconCalculator({ className = "" }: IconProps) {
   return (
     <svg viewBox="0 0 24 24" fill="none" className={`${base} ${className}`} aria-hidden="true">
@@ -159,16 +129,6 @@ export function IconNavigation({ className = "" }: IconProps) {
   return (
     <svg viewBox="0 0 24 24" fill="none" className={`${base} ${className}`} aria-hidden="true">
       <path d="m12 3 7.5 17-7.5-3.6L4.5 20 12 3Z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-export function IconInfo({ className = "" }: IconProps) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" className={`${base} ${className}`} aria-hidden="true">
-      <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="1.7" />
-      <path d="M12 11v5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-      <circle cx="12" cy="7.8" r="1" fill="currentColor" />
     </svg>
   );
 }

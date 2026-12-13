@@ -103,7 +103,7 @@ export function PriceSpectrum({
         )}
       </div>
 
-      <div className="mt-2 flex items-center justify-between text-[11px] text-ink-500">
+      <div className="mt-2 flex items-center text-[11px] text-ink-500">
         {precioSeleccionado != null && categoriaSeleccionada ? (
           <span className="truncate">
             Selección:{" "}
@@ -115,9 +115,6 @@ export function PriceSpectrum({
         ) : (
           <span>Brecha en tu municipio: {formatearPesos(spread)}/L</span>
         )}
-        <span className="tabular shrink-0 font-medium text-price-low">
-          Hasta {formatearPesos(spread * 40)} vs. máx. (40&nbsp;L)
-        </span>
       </div>
     </div>
   );
