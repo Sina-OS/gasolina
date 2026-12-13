@@ -4,7 +4,7 @@
 
 ---
 
-* [ ] 1. Vision, Purpose & Scope
+## 1. Vision, Purpose & Scope
 
 **Gasolina** is a free, open-source civic tool under the **Sina-OS** ecosystem designed to help everyday drivers and households in Mexico find the most affordable **Magna (Regular)**, **Premium**, and **Diesel** stations near them.
 
@@ -244,29 +244,29 @@ To guarantee a zero-friction, clutter-free experience across narrow mobile scree
 - [X] Replace fixed GPS zoom-16 with balanced `fitBounds` around the active `2 km` / `5 km` search perimeter, add draggable reference pin, and implement empty-map click visual soft reset (`EMPTY_MAP_CLICK`) preserving `comparadas`.
 - [X] Invert `FuelCalculator.tsx` hierarchy (protagonist selected station on top, cheapest reference below) and unify station inspection into a single minimalist floating `StationDetail.tsx` card.
 
-### Phase 7 — Mobile & Web Ergonomics, Chained Comparison & Visual Hierarchy (`refactor/radical-ui-simplification`) 🚧
+### Phase 7 — Mobile & Web Ergonomics, Chained Comparison & Visual Hierarchy (`refactor/radical-ui-simplification`) ✅
 
-- [ ] **Step 7.1 — Stacking Context, Breathing Header & Touch-Clean Map Controls (`GasolinaPage.tsx`, `MapToolbar.tsx`, `StationMap.tsx`, `LocationPickerModal.tsx`):**
+- [X] **Step 7.1 — Stacking Context, Breathing Header & Touch-Clean Map Controls (`GasolinaPage.tsx`, `MapToolbar.tsx`, `StationMap.tsx`, `LocationPickerModal.tsx`):**
   - Wrap the map + floating overlays container in `relative isolate z-10` and elevate `LocationPickerModal.tsx` to `z-[1000]` so map controls never overlap state/municipality selection on Mobile or Web.
   - Keep strictly **2 controls** in the top bar above the map: wide Municipality selector (`flex-1 min-w-0`) + compact **Fuel Dropdown (`Magna ▾`, showing lowest prices inside its menu)** so narrow `375px` phones never truncate city names.
   - Slim `MapToolbar.tsx` into zero-scroll map overlays: top-left **`★ Más barata`** + (on Mobile `< lg`) **`Tanque 40 L · $915`** live tank pill, paired with a compact corner FAB cluster for **GPS**, **Radius (`2/5 km`)**, and **Reference Pin**.
   - Hide Leaflet's `+ / -` zoom buttons on mobile/touch viewports (`< sm`), preserving them on desktop (`>= sm`).
-- [ ] **Step 7.2 — Signature Emerald + Gold `★` Identity (`index.css`, `StationMap.tsx`, `MapToolbar.tsx`):**
+- [X] **Step 7.2 — Signature Emerald + Gold `★` Identity (`index.css`, `StationMap.tsx`, `MapToolbar.tsx`):**
   - Add `--color-price-best` (`#0f8a5f` light / `#10b981` dark) + Gold `★` (`#fbbf24`) styling for the `#1` cheapest station capsule and quick-focus button.
   - Preserve the Emerald + Gold `★` body when selected by adding an outer Violet brand focus halo + `1.14x` scale elevation instead of overwriting the capsule fill with purple.
-- [ ] **Step 7.3 — Chained 1–4 Comparison State Machine with Smart `2/4` Disarm (`useGasolinaState.ts`, `StationDetail.tsx`):**
+- [X] **Step 7.3 — Chained 1–4 Comparison State Machine with Smart `2/4` Disarm (`useGasolinaState.ts`, `StationDetail.tsx`):**
   - Cap `comparadas` at **4 stations**; pressing `Comparar` on station `1/4` arms chained mode for the next pin tap (`2/4`), **auto-opens `ComparisonPanel`**, and **automatically disarms** chained mode so 2-station comparisons finish cleanly without accidental additions.
   - Pressing **`+ Agregar otra`** inside `ComparisonPanel` (while `< 4`) minimizes the mobile sheet and re-arms chained mode for 1 additional pick (`3/4` or `4/4`, auto-disarming after each pick).
   - Add an in-card **`Ver comparativa (N)`** button inside `StationDetail.tsx` and render a **minimized docked comparison bar directly beneath `StationDetail`** on mobile whenever a user focuses a station from the comparison list.
-- [ ] **Step 7.4 — Price-Ranked `#1`–`#4` Comparison, All-Ages Copy, Unavailable-Fuel State & Clean Names (`ComparisonPanel.tsx`, `StationMap.tsx`, `format.ts`):**
+- [X] **Step 7.4 — Price-Ranked `#1`–`#4` Comparison, All-Ages Copy, Unavailable-Fuel State & Clean Names (`ComparisonPanel.tsx`, `StationMap.tsx`, `format.ts`):**
   - Implement `formatearNombreEstacion()` in `format.ts` (stripping `S.A. DE C.V.` / `S. DE R.L. DE C.V.` and applying acronym-safe title casing) across `StationDetail`, `ComparisonPanel`, `FuelCalculator`, and map tooltips.
   - Sort and number active compared stations strictly by price (`#1` cheapest → `#4` priciest) across both `ComparisonPanel.tsx` and `#1`–`#4` map badges, rendering any compared station that does not sell the switched fuel muted at the bottom as **`No vende [Combustible]`**.
   - Expand click hit-area to the **entire station row card** in `ComparisonPanel.tsx` and update `#2`–`#4` copy to **`Es $X.XX más cara que la #1`**.
-- [ ] **Step 7.5 — Bi-Directional Non-Destructive Calculator Navigation & Spectrum Cleanup (`FuelCalculator.tsx`, `PriceSpectrum.tsx`):**
+- [X] **Step 7.5 — Bi-Directional Non-Destructive Calculator Navigation & Spectrum Cleanup (`FuelCalculator.tsx`, `PriceSpectrum.tsx`):**
   - Make the top **`Estación seleccionada`** card in `FuelCalculator.tsx` clickable to pan/focus the map onto the selected station.
   - Update the bottom **`★ La más barata`** click handler to preview/pan the map to the cheapest station **without overwriting** `Estación seleccionada`, enabling seamless back-and-forth toggling between both stations.
   - Remove the `"Hasta $X vs. máx. (40 L)"` label from `PriceSpectrum.tsx`.
-- [ ] **Step 7.6 — Verification & Production Rollout:**
+- [X] **Step 7.6 — Verification & Production Rollout:**
   - Verify `npm --prefix app run lint` (`tsc -b --noEmit`), `npm --prefix app run build` (< 60 KB gzipped bundle budget), `uv run ruff check`, and `uv run pytest` pass with zero errors or warnings before merging `refactor/radical-ui-simplification` into `main`.
 
 ---
@@ -277,16 +277,16 @@ To guarantee a zero-friction, clutter-free experience across narrow mobile scree
 
 - [X] Zero server/database runtime dependencies (100% static + GitHub Pages ready).
 - [X] Automated 6-hourly GitHub Actions CNE sync + weekly coordinate seed auto-sync workflow.
-- [X] Main Preact PWA bundle **< 25 KB gzipped** (< 60 KB budget) with lazy-loaded Leaflet chunk.
+- [X] Main Preact PWA bundle **< 27 KB gzipped** (< 60 KB budget) with lazy-loaded Leaflet chunk.
 - [X] Standalone installable PWA on iOS (Safari) and Android (Chrome) with offline JSON & app-shell caching.
 - [X] Automated `ruff` + `pytest` + TypeScript + Vite build suite 100% green.
 - [X] Merged into `main` and deployed live at **`https://sina-os.github.io/gasolina/`**.
 
 ### v1.2 UX & Ergonomics Gate (Target for `refactor/radical-ui-simplification` Merge)
 
-- [ ] Zero horizontal-scroll map toolbars on mobile (2-item top bar `[Municipio ▾] + [Magna ▾]`, on-map `[★ Más barata] + [Tanque 40 L · $X]` pills, corner FABs, and hidden `+ / -` zoom buttons on touch viewports).
-- [ ] `LocationPickerModal` (`z-[1000]`) cleanly overlays isolated map controls (`isolate z-10`) on Mobile and Web.
-- [ ] Chained 1–4 comparison auto-arms on `1/4`, auto-opens and disarms at `2/4` (with `+ Agregar otra` for `3/4` & `4/4`), minimizes beneath `StationDetail` on mobile pin focus, ranks `#1`–`#4` by price, shows **`No vende [Combustible]`** instead of dropping stations on fuel switch, and uses plain `"Es $X más cara que la #1"` copy with full-card click targets.
-- [ ] Clean human-readable station display names (`formatearNombreEstacion` stripping `S.A. DE C.V.` / `S. DE R.L. DE C.V.` legalese).
-- [ ] Bi-directional non-destructive map focus between `Estación seleccionada` and `★ La más barata` in `FuelCalculator`, plus decluttered `PriceSpectrum`.
-- [ ] Distinct Emerald + Gold `★` visual identity for `★ La más barata` in both unselected and selected states.
+- [X] Zero horizontal-scroll map toolbars on mobile (2-item top bar `[Municipio ▾] + [Magna ▾]`, on-map `[★ Más barata] + [Tanque 40 L · $X]` pills, corner FABs, and hidden `+ / -` zoom buttons on touch viewports).
+- [X] `LocationPickerModal` (`z-[1000]`) cleanly overlays isolated map controls (`isolate z-10`) on Mobile and Web.
+- [X] Chained 1–4 comparison auto-arms on `1/4`, auto-opens and disarms at `2/4` (with `+ Agregar otra` for `3/4` & `4/4`), minimizes beneath `StationDetail` on mobile pin focus, ranks `#1`–`#4` by price, shows **`No vende [Combustible]`** instead of dropping stations on fuel switch, and uses plain `"Es $X más cara que la #1"` copy with full-card click targets.
+- [X] Clean human-readable station display names (`formatearNombreEstacion` stripping `S.A. DE C.V.` / `S. DE R.L. DE C.V.` legalese).
+- [X] Bi-directional non-destructive map focus between `Estación seleccionada` and `★ La más barata` in `FuelCalculator`, plus decluttered `PriceSpectrum`.
+- [X] Distinct Emerald + Gold `★` visual identity for `★ La más barata` in both unselected and selected states.

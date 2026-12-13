@@ -13,6 +13,8 @@ interface Props {
   focoNombre: string;
   focoPrecio: number;
   tieneSeleccionManual: boolean;
+  vistaActivaMapa?: "seleccionada" | "barata";
+  onEnfocarSeleccionada?: () => void;
 
   /** Secondary Reference (Bottom): Cheapest station in active radius (or municipality fallback). */
   barataNombre: string;
@@ -29,6 +31,8 @@ export function FuelCalculator({
   focoNombre,
   focoPrecio,
   tieneSeleccionManual,
+  vistaActivaMapa = "seleccionada",
+  onEnfocarSeleccionada,
   barataNombre,
   barataPrecio,
   etiquetaBarata,
@@ -149,8 +153,17 @@ export function FuelCalculator({
         </div>
       </label>
 
-      {/* PROTAGONIST (TOP): Selected Station Tank Cost */}
-      <div className="mt-3.5 rounded-2xl border border-sand-200 bg-sand-50 p-3.5">
+      {/* PROTAGONIST (TOP): Selected Station Tank Cost — clickable to pan map back without losing context */}
+      <button
+        type="button"
+        onClick={onEnfocarSeleccionada}
+        className={[
+          "mt-3.5 block w-full cursor-pointer rounded-2xl border bg-sand-50 p-3.5 text-left transition-colors",
+          tieneSeleccionManual && vistaActivaMapa === "seleccionada"
+            ? "border-brand-600/60 ring-2 ring-brand-600/15"
+            : "border-sand-200 hover:border-brand-600/45",
+        ].join(" ")}
+      >
         <div className="flex items-center justify-between gap-2">
           <span className="text-[11px] font-bold uppercase tracking-wide text-brand-700 dark:text-brand-300">
             {tieneSeleccionManual ? "Estación seleccionada" : `Referencia · ${etiquetaBarata}`}
@@ -163,17 +176,25 @@ export function FuelCalculator({
           {valorProtagonista}
         </p>
         <p className="mt-0.5 truncate text-xs font-medium text-ink-700">{focoNombre}</p>
-      </div>
+      </button>
 
-      {/* SECONDARY REFERENCE (BOTTOM): Cheapest Station & Savings Opportunity */}
+      {/* SECONDARY REFERENCE (BOTTOM): Cheapest Station & Savings Opportunity — non-destructive map preview */}
       <button
         type="button"
         onClick={onEnfocarBarata}
-        className="mt-2.5 block w-full rounded-xl border border-sand-200 bg-surface p-3 text-left transition-colors hover:border-price-low/50 hover:bg-sand-50/60"
+        className={[
+          "mt-2.5 block w-full cursor-pointer rounded-xl border bg-surface p-3 text-left transition-colors",
+          tieneSeleccionManual && vistaActivaMapa === "barata"
+            ? "border-price-best ring-2 ring-price-best/20"
+            : "border-sand-200 hover:border-price-best/60 hover:bg-sand-50/60",
+        ].join(" ")}
       >
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-bold uppercase tracking-wide text-price-low">
-            ★ {etiquetaBarata}
+          <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-price-best">
+            <span className="text-amber-500" aria-hidden="true">
+              ★
+            </span>
+            {etiquetaBarata}
           </span>
           <span className="tabular text-sm font-bold text-ink-900">{valorBarata}</span>
         </div>
@@ -181,7 +202,7 @@ export function FuelCalculator({
           {barataNombre} ({formatearPesos(barataPrecio)}/L)
         </p>
 
-        <p className="tabular mt-2 rounded-lg bg-price-low/10 px-2.5 py-1.5 text-xs font-semibold text-price-low">
+        <p className="tabular mt-2 rounded-lg bg-price-best/10 px-2.5 py-1.5 text-xs font-semibold text-price-best">
           {textoDiferencia}
           {textoMensual && (
             <span className="mt-0.5 block font-normal opacity-90">{textoMensual}</span>

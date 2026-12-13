@@ -3,9 +3,9 @@ import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
 
 import { FreshnessBadge } from "@/components/data/FreshnessBadge";
 import {
-  IconCalculator,
   IconChevronDown,
   IconClose,
+  IconCompare,
   IconPin,
   IconSearch,
 } from "@/components/ui/icons";
@@ -23,7 +23,11 @@ import { useUrlParams } from "@/hooks/useUrlParams";
 import { obtenerMunicipiosBbox } from "@/lib/api/catalogo";
 import { ApiError } from "@/lib/api/client";
 import { obtenerGasolina } from "@/lib/api/gasolina";
-import { capitalizar, formatearPesos } from "@/lib/format";
+import {
+  capitalizar,
+  formatearNombreEstacion,
+  formatearPesos,
+} from "@/lib/format";
 import { distKm } from "@/lib/geo";
 import { resolverMunicipioPorGps } from "@/lib/geoMunicipio";
 import { categorizar, type Categoria } from "@/lib/precios";
@@ -32,19 +36,27 @@ import type { TipoCombustible } from "@/lib/types";
 import {
   ComparisonPanel,
   type EstacionComparada,
+  type EstacionSinCombustible,
 } from "@/features/gasolina/ComparisonPanel";
 import { FuelCalculator } from "@/features/gasolina/FuelCalculator";
+import { FuelDropdown } from "@/features/gasolina/FuelDropdown";
 import { LocationPickerModal } from "@/features/gasolina/LocationPickerModal";
 import { MapToolbar } from "@/features/gasolina/MapToolbar";
 import { PriceSpectrum } from "@/features/gasolina/PriceSpectrum";
 import { StationDetail } from "@/features/gasolina/StationDetail";
 import type { MarcadorEstacion } from "@/features/gasolina/StationMap";
-import { useGasolinaState, type PuntoUsuario } from "@/features/gasolina/useGasolinaState";
+import {
+  MAX_COMPARADAS,
+  useGasolinaState,
+  type PreviewMapa,
+  type PuntoUsuario,
+} from "@/features/gasolina/useGasolinaState";
 
 interface StationMapProps {
   estaciones: MarcadorEstacion[];
   seleccionadoNumero: string | null;
-  comparadasNumeros: string[];
+  previewMapa: PreviewMapa | null;
+  rankComparadaPorNumero: Record<string, number>;
   etiquetasColapsadas: boolean;
   radioKm: number;
   punto: PuntoUsuario | null;
@@ -74,6 +86,10 @@ function LazyStationMap(props: StationMapProps) {
 
 const FUELS: TipoCombustible[] = ["magna", "premium", "diesel"];
 const CLAVES_UBIC: ("estado" | "municipio")[] = ["estado", "municipio"];
+
+function esVistaMovil(): boolean {
+  return typeof window !== "undefined" && window.innerWidth < 1024;
+}
 
 export default function GasolinaPage() {
   const [params, setParams] = useUrlParams();
@@ -299,24 +315,45 @@ export default function GasolinaPage() {
     ],
   );
 
-  // Decoupled comparison items (works identically for stations inside or outside search radius)
-  const comparadasItems: EstacionComparada[] = useMemo(() => {
-    const res: EstacionComparada[] = [];
-    for (const num of st.comparadas) {
-      const est = estacionesConPrecio.find((e) => e.numero === num);
-      if (!est) continue;
-      const d =
-        st.punto && est.latitud != null && est.longitud != null
-          ? distKm(st.punto.lat, st.punto.lng, est.latitud, est.longitud)
-          : null;
-      res.push({
-        estacion: est,
-        precio: est[st.fuel] as number,
-        distKm: d,
+  // Price-ranked (#1..#4) comparison items + honest unavailable-fuel items on fuel switch
+  const { comparadasConPrecio, comparadasSinPrecio, rankComparadaPorNumero } =
+    useMemo(() => {
+      const conPrecio: EstacionComparada[] = [];
+      const sinPrecio: EstacionSinCombustible[] = [];
+
+      for (const num of st.comparadas) {
+        const est = todasEstaciones.find((e) => e.numero === num);
+        if (!est) continue;
+        const d =
+          st.punto && est.latitud != null && est.longitud != null
+            ? distKm(st.punto.lat, st.punto.lng, est.latitud, est.longitud)
+            : null;
+        const val = est[st.fuel];
+        if (val != null && !Number.isNaN(val)) {
+          conPrecio.push({ estacion: est, precio: val, distKm: d });
+        } else {
+          sinPrecio.push({ estacion: est, distKm: d });
+        }
+      }
+
+      conPrecio.sort(
+        (a, b) => a.precio - b.precio || (a.distKm ?? 999) - (b.distKm ?? 999),
+      );
+
+      const rankMap: Record<string, number> = {};
+      conPrecio.forEach((item, idx) => {
+        rankMap[item.estacion.numero] = idx + 1;
       });
-    }
-    return res;
-  }, [st.comparadas, estacionesConPrecio, st.fuel, st.punto]);
+
+      return {
+        comparadasConPrecio: conPrecio,
+        comparadasSinPrecio: sinPrecio,
+        rankComparadaPorNumero: rankMap,
+      };
+    }, [st.comparadas, todasEstaciones, st.fuel, st.punto]);
+
+  const totalComparadas =
+    comparadasConPrecio.length + comparadasSinPrecio.length;
 
   const seleccionada = useMemo(
     () =>
@@ -341,26 +378,41 @@ export default function GasolinaPage() {
     if (!refMasBarata) return null;
     const barata = refMasBarata.estacion;
     const foco = seleccionada ?? barata;
+    const viendoBarataPreview =
+      seleccionada != null &&
+      seleccionada.numero !== barata.numero &&
+      st.previewMapa?.numero === barata.numero;
+
     return {
-      focoNombre: foco.nombre || foco.numero,
+      focoNumero: foco.numero,
+      focoNombre: formatearNombreEstacion(foco.nombre, foco.numero),
       focoPrecio: foco[st.fuel] as number,
       tieneSeleccionManual: seleccionada != null,
-      barataNombre: barata.nombre || barata.numero,
+      vistaActivaMapa: (viendoBarataPreview ? "barata" : "seleccionada") as
+        | "seleccionada"
+        | "barata",
+      barataNumero: barata.numero,
+      barataNombre: formatearNombreEstacion(barata.nombre, barata.numero),
       barataPrecio: barata[st.fuel] as number,
       etiquetaBarata: refMasBarata.etiqueta,
-      barataNumero: barata.numero,
     };
-  }, [refMasBarata, seleccionada, st.fuel]);
+  }, [refMasBarata, seleccionada, st.fuel, st.previewMapa]);
 
-  const resumenTanqueMovil = useMemo(() => {
+  const etiquetaTanqueMovil = useMemo(() => {
+    if (!calcData) return null;
     const m = st.calc.monto > 0 ? st.calc.monto : st.calc.tipo === "litros" ? 40 : 500;
-    return st.calc.tipo === "litros" ? `${m} L` : `$${m}`;
-  }, [st.calc]);
+    if (st.calc.tipo === "litros") {
+      const costoRedondeado = Math.round(m * calcData.focoPrecio);
+      return `Tanque ${m} L · $${costoRedondeado.toLocaleString("es-MX")}`;
+    }
+    const litros = (m / calcData.focoPrecio).toFixed(1);
+    return `Tanque $${m} · ${litros} L`;
+  }, [st.calc, calcData]);
 
   const onSelectEstacion = useCallback(
     (numero: string) => {
       setSheetCalcMovil(false);
-      dispatch({ type: "SELECT", numero });
+      dispatch({ type: "SELECT", numero, esMovil: esVistaMovil() });
     },
     [dispatch],
   );
@@ -381,8 +433,24 @@ export default function GasolinaPage() {
   const enfocarMasBarata = useCallback(() => {
     if (!refMasBarata) return;
     setSheetCalcMovil(false);
-    dispatch({ type: "SELECT", numero: refMasBarata.estacion.numero });
+    dispatch({
+      type: "SELECT",
+      numero: refMasBarata.estacion.numero,
+      esMovil: esVistaMovil(),
+    });
   }, [refMasBarata, dispatch]);
+
+  const previsualizarSeleccionadaCalc = useCallback(() => {
+    if (!calcData) return;
+    setSheetCalcMovil(false);
+    dispatch({ type: "PREVIEW_MAPA", numero: calcData.focoNumero });
+  }, [calcData, dispatch]);
+
+  const previsualizarBarataCalc = useCallback(() => {
+    if (!calcData) return;
+    setSheetCalcMovil(false);
+    dispatch({ type: "PREVIEW_MAPA", numero: calcData.barataNumero });
+  }, [calcData, dispatch]);
 
   const sinUbicacion = !estadoSel || !munSel;
   const noEncontrado =
@@ -391,7 +459,7 @@ export default function GasolinaPage() {
     (!!query.data && disponibles.size === 0);
 
   const mostrarPanelComparar =
-    st.panelCompararAbierto && comparadasItems.length > 0;
+    st.panelCompararAbierto && totalComparadas > 0;
 
   return (
     <div className="mx-auto w-full max-w-[1520px] px-3 py-2.5 sm:px-5 sm:py-3">
@@ -478,18 +546,18 @@ export default function GasolinaPage() {
         </div>
       ) : (
         <div className="space-y-2.5">
-          {/* Compact Single-Row Municipality Strip */}
-          <div className="flex items-center justify-between gap-2">
+          {/* Breathing Top Control Bar (strictly 2 controls on mobile: Municipality + FuelDropdown) */}
+          <div className="relative z-20 flex items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => setModalUbicacion(true)}
-              className="group inline-flex min-w-0 items-center gap-2 rounded-2xl border border-sand-300 bg-surface px-3 py-1.5 text-left shadow-xs transition-colors hover:border-brand-600/50 hover:bg-sand-50"
+              className="group inline-flex min-w-0 flex-1 items-center gap-2 rounded-2xl border border-sand-300 bg-surface px-3 py-1.5 text-left shadow-xs transition-colors hover:border-brand-600/50 hover:bg-sand-50 sm:flex-initial"
             >
               <IconPin className="size-4 shrink-0 text-brand-600 dark:text-brand-300" />
               <span className="truncate text-sm font-semibold text-ink-900 sm:text-base">
                 {capitalizar(munSel)}, {capitalizar(estadoSel)}
               </span>
-              <IconChevronDown className="size-4 shrink-0 text-ink-500 transition-transform group-hover:translate-y-0.5" />
+              <IconChevronDown className="ml-auto size-4 shrink-0 text-ink-500 transition-transform group-hover:translate-y-0.5 sm:ml-0" />
               <kbd className="hidden rounded border border-sand-200 bg-sand-50 px-1.5 py-0.5 font-sans text-[10px] font-medium text-ink-500 lg:inline-block">
                 /
               </kbd>
@@ -497,7 +565,7 @@ export default function GasolinaPage() {
 
             <div className="flex shrink-0 items-center gap-2">
               {query.data && (
-                <div className="hidden sm:block">
+                <div className="hidden lg:block">
                   <FreshnessBadge
                     fuente={query.data.fuente}
                     fecha={query.data.fecha_datos}
@@ -505,22 +573,13 @@ export default function GasolinaPage() {
                 </div>
               )}
 
-              {/* Mobile On-Demand Tank Calculator Trigger */}
-              {query.data && calcData && (
-                <button
-                  type="button"
-                  onClick={() => setSheetCalcMovil((v) => !v)}
-                  aria-expanded={sheetCalcMovil}
-                  className={[
-                    "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold shadow-xs transition-colors lg:hidden",
-                    sheetCalcMovil
-                      ? "border-brand-600 bg-brand-600 text-white"
-                      : "border-sand-300 bg-surface text-ink-900 hover:bg-sand-100",
-                  ].join(" ")}
-                >
-                  <IconCalculator className="size-3.5" />
-                  <span className="tabular">Tanque ({resumenTanqueMovil})</span>
-                </button>
+              {query.data && disponibles.size > 0 && (
+                <FuelDropdown
+                  fuel={st.fuel}
+                  disponibles={disponibles}
+                  minPorFuel={minPorFuel}
+                  onChange={(fuel) => dispatch({ type: "SET_FUEL", fuel })}
+                />
               )}
             </div>
           </div>
@@ -571,22 +630,22 @@ export default function GasolinaPage() {
                  - Mobile: 100% Full-Viewport Map + On-Demand Floating Card / Sheets
                  - Desktop: Protagonist Map (8-9 cols) + Fixed Right Calculator & Comparison Panel (4-3 cols) */
               <div className="grid gap-3.5 lg:grid-cols-12 lg:items-start">
-                {/* ZONE 1: PROTAGONIST MAP CANVAS */}
+                {/* ZONE 1: PROTAGONIST MAP CANVAS (isolated at z-10 so modals at z-[1000] always stay on top) */}
                 <div className="min-w-0 lg:col-span-8 xl:col-span-9">
-                  <div className="relative h-[calc(100dvh-7.5rem)] min-h-[460px] w-full lg:h-[calc(100dvh-7.25rem)] lg:min-h-[560px]">
+                  <div className="relative isolate z-10 h-[calc(100dvh-7.5rem)] min-h-[460px] w-full lg:h-[calc(100dvh-7.25rem)] lg:min-h-[560px]">
                     <LazyStationMap
                       estaciones={marcadores}
                       seleccionadoNumero={st.seleccionadoNumero}
-                      comparadasNumeros={st.comparadas}
+                      previewMapa={st.previewMapa}
+                      rankComparadaPorNumero={rankComparadaPorNumero}
                       etiquetasColapsadas={st.etiquetasColapsadas}
                       radioKm={st.radioKm}
                       punto={st.punto}
                       modoFijar={st.modoFijar}
                       bottomPadding={
-                        typeof window !== "undefined" &&
-                        window.innerWidth < 1024 &&
+                        esVistaMovil() &&
                         (seleccionada || mostrarPanelComparar || sheetCalcMovil)
-                          ? 185
+                          ? 195
                           : 36
                       }
                       onSelect={onSelectEstacion}
@@ -594,18 +653,22 @@ export default function GasolinaPage() {
                       onFijarPunto={onFijarPunto}
                     />
 
-                    {/* Slimmed Floating Top Map Controls */}
+                    {/* Zero-Scroll Floating On-Map Controls */}
                     <div className="pointer-events-none absolute inset-x-2.5 top-2.5 z-[400] sm:inset-x-3 sm:top-3">
                       <MapToolbar
-                        fuel={st.fuel}
-                        disponibles={disponibles}
-                        minPorFuel={minPorFuel}
                         radioKm={st.radioKm}
                         modoFijar={st.modoFijar}
                         tienePunto={!!st.punto}
-                        comparadasCount={comparadasItems.length}
+                        comparadasCount={totalComparadas}
                         panelCompararAbierto={mostrarPanelComparar}
-                        onFuelChange={(fuel) => dispatch({ type: "SET_FUEL", fuel })}
+                        mostrarBotonComparativa={
+                          !mostrarPanelComparar &&
+                          !st.comparandoEncadenado &&
+                          !seleccionada &&
+                          totalComparadas >= 2
+                        }
+                        etiquetaTanqueMovil={etiquetaTanqueMovil}
+                        calcMovilAbierta={sheetCalcMovil}
                         onRadioChange={(radioKm) =>
                           dispatch({ type: "SET_RADIO", radioKm })
                         }
@@ -627,36 +690,150 @@ export default function GasolinaPage() {
                             abierto: !st.panelCompararAbierto,
                           });
                         }}
+                        onToggleCalcMovil={() =>
+                          setSheetCalcMovil((v) => !v)
+                        }
                       />
                     </div>
 
-                    {/* SINGLE FLOATING STATION CARD (On-Demand on both Mobile & Web) */}
+                    {/* CHAINED COMPARISON FLOATING PROMPT (1/4 -> 2/4, or + Agregar otra for 3/4..4/4) */}
+                    {st.comparandoEncadenado && !sheetCalcMovil && (
+                      <div className="pb-safe absolute inset-x-2.5 bottom-2.5 z-[415] lg:inset-x-auto lg:bottom-4 lg:left-4 lg:max-w-md lg:pb-0">
+                        <div className="glass flex items-center justify-between gap-2.5 rounded-2xl border border-brand-600/50 px-3.5 py-2.5 shadow-xl">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span className="tabular shrink-0 rounded-full bg-brand-600 px-2 py-0.5 text-[11px] font-bold text-white">
+                              {totalComparadas}/{MAX_COMPARADAS}
+                            </span>
+                            <p className="text-xs font-semibold text-ink-900">
+                              Toca otra estación en el mapa para comparar
+                            </p>
+                          </div>
+
+                          <div className="flex shrink-0 items-center gap-1">
+                            {totalComparadas >= 2 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  dispatch({
+                                    type: "SET_PANEL_COMPARAR",
+                                    abierto: true,
+                                  })
+                                }
+                                className="tabular rounded-full bg-brand-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-brand-700"
+                              >
+                                Ver ({totalComparadas})
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                dispatch({ type: "CANCELAR_ENCADENADO" })
+                              }
+                              className="rounded-full border border-sand-300 bg-surface px-2.5 py-1 text-xs font-semibold text-ink-700 hover:bg-sand-100"
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* SINGLE FLOATING STATION CARD + MOBILE DOCKED MINIMIZED COMPARISON BAR */}
                     {seleccionada &&
                       seleccionadaCat &&
                       !sheetCalcMovil &&
-                      !(
-                        mostrarPanelComparar &&
-                        typeof window !== "undefined" &&
-                        window.innerWidth < 1024
-                      ) && (
-                        <div className="pb-safe absolute inset-x-2.5 bottom-2.5 z-[400] lg:inset-x-auto lg:bottom-4 lg:left-4 lg:w-[370px] lg:pb-0">
+                      !st.comparandoEncadenado && (
+                        <div
+                          className={[
+                            "pb-safe absolute inset-x-2.5 bottom-2.5 z-[405] lg:inset-x-auto lg:bottom-4 lg:left-4 lg:w-[375px] lg:pb-0",
+                            mostrarPanelComparar ? "hidden lg:block" : "block",
+                          ].join(" ")}
+                        >
                           <StationDetail
                             estacion={seleccionada}
                             categoria={seleccionadaCat}
                             fuel={st.fuel}
                             distanciaKm={distanciaSeleccion}
                             radioKm={st.radioKm}
+                            esMasBarataRef={
+                              refMasBarata?.estacion.numero === seleccionada.numero
+                            }
                             enComparativa={st.comparadas.includes(
                               seleccionada.numero,
                             )}
+                            comparadasCount={totalComparadas}
+                            maxComparadas={MAX_COMPARADAS}
+                            mostrarVerComparativa={
+                              totalComparadas >= 2 && !mostrarPanelComparar
+                            }
                             onToggleComparar={() =>
                               dispatch({
                                 type: "TOGGLE_COMPARAR",
                                 numero: seleccionada.numero,
                               })
                             }
+                            onAbrirComparativa={() =>
+                              dispatch({
+                                type: "SET_PANEL_COMPARAR",
+                                abierto: true,
+                              })
+                            }
                             onClose={() => dispatch({ type: "DESELECT" })}
                           />
+
+                          {/* Mobile Persistent Docked Minimized Comparison Bar directly beneath StationDetail */}
+                          {totalComparadas >= 2 && !mostrarPanelComparar && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                dispatch({
+                                  type: "SET_PANEL_COMPARAR",
+                                  abierto: true,
+                                })
+                              }
+                              className="glass mt-1.5 flex w-full items-center justify-between rounded-2xl border border-brand-600/40 px-3.5 py-2 text-xs font-semibold text-ink-900 shadow-lg transition-colors hover:bg-surface lg:hidden"
+                            >
+                              <span className="inline-flex items-center gap-1.5">
+                                <IconCompare className="size-3.5 text-brand-600 dark:text-brand-300" />
+                                <span className="tabular">
+                                  Comparativa ({totalComparadas}/{MAX_COMPARADAS})
+                                </span>
+                              </span>
+                              <span className="text-brand-700 dark:text-brand-300">
+                                Abrir lista ▲
+                              </span>
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                    {/* MOBILE STANDALONE DOCKED COMPARISON BAR (when StationDetail is closed & panel minimized) */}
+                    {!seleccionada &&
+                      !mostrarPanelComparar &&
+                      !st.comparandoEncadenado &&
+                      !sheetCalcMovil &&
+                      totalComparadas >= 2 && (
+                        <div className="pb-safe absolute inset-x-2.5 bottom-2.5 z-[405] lg:hidden">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              dispatch({
+                                type: "SET_PANEL_COMPARAR",
+                                abierto: true,
+                              })
+                            }
+                            className="glass flex w-full items-center justify-between rounded-2xl border border-brand-600/40 px-3.5 py-2.5 text-xs font-semibold text-ink-900 shadow-lg transition-colors hover:bg-surface"
+                          >
+                            <span className="inline-flex items-center gap-1.5">
+                              <IconCompare className="size-3.5 text-brand-600 dark:text-brand-300" />
+                              <span className="tabular">
+                                Comparativa lista ({totalComparadas}/{MAX_COMPARADAS})
+                              </span>
+                            </span>
+                            <span className="text-brand-700 dark:text-brand-300">
+                              Ver lista ▲
+                            </span>
+                          </button>
                         </div>
                       )}
 
@@ -664,12 +841,21 @@ export default function GasolinaPage() {
                     {mostrarPanelComparar && !sheetCalcMovil && (
                       <div className="pb-safe absolute inset-x-2.5 bottom-2.5 z-[410] lg:hidden">
                         <ComparisonPanel
-                          items={comparadasItems}
+                          items={comparadasConPrecio}
+                          itemsSinPrecio={comparadasSinPrecio}
+                          seleccionadoNumero={st.seleccionadoNumero}
+                          puedeAgregarOtra={totalComparadas < MAX_COMPARADAS}
                           radioKm={st.radioKm}
                           fuel={st.fuel}
                           calcTipo={st.calc.tipo}
                           calcMonto={st.calc.monto}
                           variant="sheet"
+                          onAgregarOtra={() =>
+                            dispatch({
+                              type: "ARMAR_AGREGAR_OTRA",
+                              esMovil: true,
+                            })
+                          }
                           onRemove={(num) =>
                             dispatch({ type: "TOGGLE_COMPARAR", numero: num })
                           }
@@ -677,10 +863,13 @@ export default function GasolinaPage() {
                           onClosePanel={() =>
                             dispatch({ type: "SET_PANEL_COMPARAR", abierto: false })
                           }
-                          onFocusStation={(num) => {
-                            dispatch({ type: "SET_PANEL_COMPARAR", abierto: false });
-                            dispatch({ type: "SELECT", numero: num });
-                          }}
+                          onFocusStation={(num) =>
+                            dispatch({
+                              type: "FOCUS_DESDE_COMPARATIVA",
+                              numero: num,
+                              esMovil: true,
+                            })
+                          }
                         />
                       </div>
                     )}
@@ -707,10 +896,12 @@ export default function GasolinaPage() {
                             focoNombre={calcData.focoNombre}
                             focoPrecio={calcData.focoPrecio}
                             tieneSeleccionManual={calcData.tieneSeleccionManual}
+                            vistaActivaMapa={calcData.vistaActivaMapa}
+                            onEnfocarSeleccionada={previsualizarSeleccionadaCalc}
                             barataNombre={calcData.barataNombre}
                             barataPrecio={calcData.barataPrecio}
                             etiquetaBarata={calcData.etiquetaBarata}
-                            onEnfocarBarata={enfocarMasBarata}
+                            onEnfocarBarata={previsualizarBarataCalc}
                           />
                         </div>
 
@@ -755,16 +946,25 @@ export default function GasolinaPage() {
                 </div>
 
                 {/* ZONE 2 (DESKTOP RIGHT PANEL — ABOVE THE FOLD):
-                    FuelCalculator + On-Demand ComparisonPanel + Collapsible PriceSpectrum */}
+                    Auto-open ComparisonPanel + Bi-Directional FuelCalculator + Collapsible PriceSpectrum */}
                 <div className="hidden min-w-0 space-y-3 lg:sticky lg:top-15 lg:col-span-4 lg:block lg:max-h-[calc(100dvh-7.25rem)] lg:overflow-y-auto xl:col-span-3">
-                  {mostrarPanelComparar && (
+                  {mostrarPanelComparar ? (
                     <ComparisonPanel
-                      items={comparadasItems}
+                      items={comparadasConPrecio}
+                      itemsSinPrecio={comparadasSinPrecio}
+                      seleccionadoNumero={st.seleccionadoNumero}
+                      puedeAgregarOtra={totalComparadas < MAX_COMPARADAS}
                       radioKm={st.radioKm}
                       fuel={st.fuel}
                       calcTipo={st.calc.tipo}
                       calcMonto={st.calc.monto}
                       variant="panel"
+                      onAgregarOtra={() =>
+                        dispatch({
+                          type: "ARMAR_AGREGAR_OTRA",
+                          esMovil: false,
+                        })
+                      }
                       onRemove={(num) =>
                         dispatch({ type: "TOGGLE_COMPARAR", numero: num })
                       }
@@ -773,9 +973,36 @@ export default function GasolinaPage() {
                         dispatch({ type: "SET_PANEL_COMPARAR", abierto: false })
                       }
                       onFocusStation={(num) =>
-                        dispatch({ type: "SELECT", numero: num })
+                        dispatch({
+                          type: "FOCUS_DESDE_COMPARATIVA",
+                          numero: num,
+                          esMovil: false,
+                        })
                       }
                     />
+                  ) : (
+                    totalComparadas >= 2 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          dispatch({
+                            type: "SET_PANEL_COMPARAR",
+                            abierto: true,
+                          })
+                        }
+                        className="flex w-full items-center justify-between rounded-[var(--radius-card)] border border-brand-600/35 bg-surface px-4 py-3 text-xs font-semibold text-ink-900 shadow-xs transition-colors hover:bg-sand-50"
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <IconCompare className="size-4 text-brand-600 dark:text-brand-300" />
+                          <span className="tabular">
+                            Comparativa minimizada ({totalComparadas}/{MAX_COMPARADAS})
+                          </span>
+                        </span>
+                        <span className="text-brand-700 dark:text-brand-300">
+                          Desplegar
+                        </span>
+                      </button>
+                    )
                   )}
 
                   {calcData && (
@@ -787,10 +1014,12 @@ export default function GasolinaPage() {
                       focoNombre={calcData.focoNombre}
                       focoPrecio={calcData.focoPrecio}
                       tieneSeleccionManual={calcData.tieneSeleccionManual}
+                      vistaActivaMapa={calcData.vistaActivaMapa}
+                      onEnfocarSeleccionada={previsualizarSeleccionadaCalc}
                       barataNombre={calcData.barataNombre}
                       barataPrecio={calcData.barataPrecio}
                       etiquetaBarata={calcData.etiquetaBarata}
-                      onEnfocarBarata={enfocarMasBarata}
+                      onEnfocarBarata={previsualizarBarataCalc}
                     />
                   )}
 

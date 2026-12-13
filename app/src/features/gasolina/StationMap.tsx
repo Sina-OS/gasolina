@@ -3,9 +3,9 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 
 import type { Categoria } from "@/lib/precios";
-import { formatearPesos } from "@/lib/format";
+import { formatearNombreEstacion, formatearPesos } from "@/lib/format";
 import { useTheme } from "@/components/theme/ThemeProvider";
-import type { PuntoUsuario } from "@/features/gasolina/useGasolinaState";
+import type { PreviewMapa, PuntoUsuario } from "@/features/gasolina/useGasolinaState";
 
 export interface MarcadorEstacion {
   numero: string;
@@ -22,7 +22,8 @@ export interface MarcadorEstacion {
 interface Props {
   estaciones: MarcadorEstacion[];
   seleccionadoNumero: string | null;
-  comparadasNumeros: string[];
+  previewMapa: PreviewMapa | null;
+  rankComparadaPorNumero: Record<string, number>;
   etiquetasColapsadas: boolean;
   radioKm: number;
   punto: PuntoUsuario | null;
@@ -67,17 +68,29 @@ function iconoCapsula(
   precio: number,
   bgHex: string,
   destacado: boolean,
-  prefijo: string,
+  prefijoHtml: string,
+  esMejorPrecio: boolean,
 ): L.DivIcon {
   const texto = `$${precio.toFixed(2)}`;
-  const badge = prefijo ? `<span aria-hidden="true">${prefijo}</span>` : "";
+  if (esMejorPrecio) {
+    const clsBest = destacado
+      ? "gas-pin-capsule gas-pin-capsule--best-selected"
+      : "gas-pin-capsule gas-pin-capsule--best";
+    return L.divIcon({
+      html: `<div class="${clsBest}">${prefijoHtml}${texto}</div>`,
+      className: "",
+      iconSize: [0, 0],
+      iconAnchor: [0, 0],
+    });
+  }
+
   const ring = destacado
     ? `box-shadow:0 0 0 4px ${bgHex}45, 0 4px 12px rgba(20,16,12,0.38);`
     : "";
   const cls = destacado ? "gas-pin-capsule gas-pin-capsule--active" : "gas-pin-capsule";
 
   return L.divIcon({
-    html: `<div class="${cls}" style="background:${bgHex};color:#ffffff;${ring}">${badge}${texto}</div>`,
+    html: `<div class="${cls}" style="background:${bgHex};color:#ffffff;${ring}">${prefijoHtml}${texto}</div>`,
     className: "",
     iconSize: [0, 0],
     iconAnchor: [0, 0],
@@ -161,7 +174,8 @@ function centrarEstacion(
 export default function StationMap({
   estaciones,
   seleccionadoNumero,
-  comparadasNumeros,
+  previewMapa,
+  rankComparadaPorNumero,
   etiquetasColapsadas,
   radioKm,
   punto,
@@ -296,18 +310,18 @@ export default function StationMap({
     layer.clearLayers();
 
     const paleta = HEX_CATEGORIA[tema];
+    const bestHex = tema === "dark" ? "#059669" : "#0d8259";
     const colapsarTodo = etiquetasColapsadas || zoomActual < ZOOM_SOFT_RESET;
     const mostrarTodasCapsulas =
       !colapsarTodo && (zoomActual >= 14 || estaciones.length <= 16);
 
-    const setComparadas = new Map<string, number>();
-    comparadasNumeros.forEach((num, idx) => setComparadas.set(num, idx + 1));
-
     for (const e of estaciones) {
       const sel = e.numero === seleccionadoNumero;
-      const compIdx = setComparadas.get(e.numero);
-      const esComp = compIdx != null;
-      const fueraDeRadio = punto != null && e.dentroRadio === false && !sel && !esComp;
+      const esPreview = previewMapa?.numero === e.numero;
+      const compRank = rankComparadaPorNumero[e.numero];
+      const esComp = compRank != null;
+      const destacado = sel || esPreview || esComp;
+      const fueraDeRadio = punto != null && e.dentroRadio === false && !destacado;
 
       const esTopDestacada =
         punto != null
@@ -315,25 +329,39 @@ export default function StationMap({
           : e.esMasBarataRef || (e.rankPrecio ?? 999) <= 5;
 
       const usarCapsula =
-        !colapsarTodo && (sel || esComp || esTopDestacada || mostrarTodasCapsulas);
+        !colapsarTodo && (destacado || esTopDestacada || mostrarTodasCapsulas);
 
-      const bgColor = sel || esComp ? BRAND_SELECTED : paleta[e.categoria];
-      const prefijo = esComp
-        ? `#${compIdx} `
-        : e.esMasBarataRef
-          ? "★"
-          : "";
+      const bgColor = e.esMasBarataRef
+        ? bestHex
+        : destacado
+          ? BRAND_SELECTED
+          : paleta[e.categoria];
+
+      let prefijoHtml = "";
+      if (e.esMasBarataRef && esComp) {
+        prefijoHtml = `<span style="color:#fbbf24" aria-hidden="true">★</span><span aria-hidden="true">#${compRank} </span>`;
+      } else if (e.esMasBarataRef) {
+        prefijoHtml = `<span style="color:#fbbf24" aria-hidden="true">★</span>`;
+      } else if (esComp) {
+        prefijoHtml = `<span aria-hidden="true">#${compRank} </span>`;
+      }
 
       const icon = usarCapsula
-        ? iconoCapsula(e.precio, bgColor, sel || esComp, prefijo)
-        : iconoPunto(bgColor, sel || esComp);
+        ? iconoCapsula(
+            e.precio,
+            bgColor,
+            sel || esPreview || esComp,
+            prefijoHtml,
+            !!e.esMasBarataRef,
+          )
+        : iconoPunto(bgColor, destacado);
 
-      const zOffset = sel
+      const zOffset = sel || esPreview
         ? 1000
         : esComp
           ? 920
           : e.esMasBarataRef
-            ? 650
+            ? 700
             : esTopDestacada
               ? 400
               : 0;
@@ -345,10 +373,11 @@ export default function StationMap({
         zIndexOffset: zOffset,
       });
 
+      const nombreLimpio = formatearNombreEstacion(e.nombre, e.numero);
       marker.bindTooltip(
-        `<strong>${escapeHtml(e.nombre)}</strong><br/>${escapeHtml(
+        `<strong>${escapeHtml(nombreLimpio)}</strong><br/>${escapeHtml(
           formatearPesos(e.precio),
-        )} · ${e.categoria}`,
+        )} · ${e.esMasBarataRef ? "★ Más barata" : e.categoria}`,
         { direction: "top", offset: [0, usarCapsula ? -14 : -8] },
       );
 
@@ -362,24 +391,26 @@ export default function StationMap({
   }, [
     estaciones,
     seleccionadoNumero,
-    comparadasNumeros,
+    previewMapa,
+    rankComparadaPorNumero,
     etiquetasColapsadas,
     punto,
     tema,
     zoomActual,
   ]);
 
-  // 6. Center on focused station without excessive zoom
+  // 6. Center on focused or non-destructively previewed station without excessive zoom
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !seleccionadoNumero) return;
-    const target = estaciones.find((x) => x.numero === seleccionadoNumero);
+    const targetNum = previewMapa?.numero ?? seleccionadoNumero;
+    if (!map || !targetNum) return;
+    const target = estaciones.find((x) => x.numero === targetNum);
     if (!target) return;
 
     const nextZoom = Math.min(Math.max(map.getZoom(), 13), 15);
     centrarEstacion(map, target.lat, target.lng, nextZoom, bottomPadding);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [seleccionadoNumero]);
+  }, [previewMapa, seleccionadoNumero]);
 
   // 7. Balanced `fitBounds` around the search radius circle when GPS / point / radius updates
   useEffect(() => {
