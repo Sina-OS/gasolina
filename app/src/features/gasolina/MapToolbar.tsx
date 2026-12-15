@@ -60,7 +60,7 @@ export function MapToolbar({
 
   function ubicarme() {
     if (!navigator.geolocation) {
-      setAvisoGeo("Sin soporte GPS. Usa «Fijar» tocando el mapa.");
+      setAvisoGeo("Sin soporte de ubicación. Usa «Fijar» tocando el mapa.");
       return;
     }
     setBuscando(true);
@@ -73,7 +73,7 @@ export function MapToolbar({
       },
       () => {
         setBuscando(false);
-        setAvisoGeo("Sin señal GPS. Toca «Fijar» para elegir tu referencia.");
+        setAvisoGeo("No pudimos obtener tu ubicación. Toca «Fijar» para elegir un punto.");
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 },
     );
@@ -90,7 +90,7 @@ export function MapToolbar({
           <button
             type="button"
             onClick={onEnfocarMasBarata}
-            className="inline-flex items-center gap-1.5 rounded-full border border-amber-200/80 bg-[#0d8259] px-3 py-1.5 text-xs font-bold text-white shadow-md transition-transform hover:bg-[#0a6e4b] active:scale-95 dark:bg-[#059669] dark:hover:bg-[#047857]"
+            className="inline-flex items-center gap-1.5 rounded-full border border-amber-200/80 bg-[#0b8066] px-3 py-1.5 text-xs font-bold text-white shadow-md transition-transform hover:bg-[#096b55] active:scale-95 dark:bg-[#0d9476] dark:hover:bg-[#0b7d63]"
           >
             <span className="text-star-gold" aria-hidden="true">
               ★
@@ -133,17 +133,17 @@ export function MapToolbar({
           )}
         </div>
 
-        {/* TOP-RIGHT CORNER ACTION CLUSTER: GPS + Radius + Reference Pin */}
+        {/* TOP-RIGHT CORNER ACTION CLUSTER: Ubicación + Radius + Reference Pin */}
         <div className="pointer-events-auto flex shrink-0 flex-col items-end gap-1.5 sm:flex-row sm:items-center">
           <button
             type="button"
             className={fabBase}
             onClick={ubicarme}
             disabled={buscando}
-            title="Centrar en mi ubicación GPS"
+            title="Centrar en mi ubicación actual"
           >
             <IconPin className="size-3.5 text-brand-600 dark:text-brand-300" />
-            <span>{buscando ? "Ubicando…" : "Mi GPS"}</span>
+            <span>{buscando ? "Ubicando…" : "Ubicación"}</span>
           </button>
 
           <div className="flex items-center gap-1">

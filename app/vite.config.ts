@@ -54,6 +54,12 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ["**/*.{js,css,html,svg,png,woff2}"],
+        globIgnores: ["**/google*.html"],
+        navigateFallbackDenylist: [
+          /\/google[a-z0-9]+\.html$/i,
+          /\/sitemap\.xml$/i,
+          /\/robots\.txt$/i,
+        ],
         cleanupOutdatedCaches: true,
         skipWaiting: true,
         clientsClaim: true,

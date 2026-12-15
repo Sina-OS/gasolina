@@ -218,7 +218,7 @@ export function LocationPickerModal({
               className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-brand-50 px-3 py-2 text-xs font-semibold text-brand-700 transition-colors hover:bg-brand-100 disabled:opacity-50 dark:text-brand-200"
             >
               <IconPin className="size-3.5" />
-              {detectandoGps ? "Detectando GPS…" : "Usar mi GPS"}
+              {detectandoGps ? "Ubicando…" : "Usar mi ubicación"}
             </button>
 
             {municipioActual && onMoverPuntoEnMapa && (

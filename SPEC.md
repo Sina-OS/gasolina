@@ -142,8 +142,8 @@ To guarantee a zero-friction, clutter-free experience across narrow mobile scree
   2. **Compact Fuel Dropdown (`Magna ▾`):** Slim trigger pill (~85px wide) whose dropdown popover lists `Magna`, `Premium`, and `Diésel` alongside each fuel's live lowest price (`$22.89`).
 - **Minimal On-Map Floating Controls:**
   1. **Top-Left Cluster:** Always-visible **`★ Más barata`** quick-focus pill + (on Mobile `< lg`) **`Tanque 40 L · $915`** live tank pill showing real-time total tank cost at a glance and toggling the `FuelCalculator` bottom sheet on tap.
-  2. **Corner Action Cluster (FABs):** Compact corner controls for **GPS (`Mi GPS`)**, **Radius Toggle (`2 km` / `5 km`)**, and **1-tap Reference Pin placement** (complementing the directly draggable user reference pin).
-  3. **Touch-Clean Zoom Controls:** Hide Leaflet's `+ / -` zoom buttons on coarse-pointer / mobile screens (`< sm`, where two-finger pinch-to-zoom is native) while keeping them on desktop (`>= sm`), eliminating corner collisions with FABs and floating cards.
+  2. **Corner Action Cluster (FABs):** Compact corner controls for **Location (`Ubicación`)**, **Radius Toggle (`2 km` / `5 km`)**, and **1-tap Reference Pin placement** (complementing the directly draggable user reference pin).
+  3. **Touch-Clean Zoom Controls & Fuel-Switch Viewport Lock:** Hide Leaflet's `+ / -` zoom buttons on coarse-pointer / mobile screens (`< sm`, where two-finger pinch-to-zoom is native) while keeping them on desktop (`>= sm`). Switching between `Magna`, `Premium`, and `Diésel` inside the same municipality must **never** re-run `fitBounds` or zoom out — preserving the user's exact pan position, zoom level, and active reference point (`municipioKey` guard).
 
 #### B. Stacking Context & Z-Index Hierarchy
 
@@ -158,7 +158,7 @@ To guarantee a zero-friction, clutter-free experience across narrow mobile scree
 - **Chained Selection with Smart Auto-Disarm at `2/4` (`1/4` → `2/4`, then on-demand `3/4` & `4/4`):**
   1. Tapping a station opens the single floating `StationDetail` card. Pressing **`Comparar`** adds it as station `1/4` and **arms chained comparison mode** (displaying a concise bottom prompt: *"1/4 · Toca otra estación en el mapa para comparar"*).
   2. Tapping a 2nd pin on the map **directly adds station `2/4`**, **auto-opens `ComparisonPanel`**, and **automatically disarms chained mode** — ensuring the 80% case (comparing 2 stations) finishes cleanly so subsequent map exploration never accidentally pollutes the comparison list.
-  3. To add a **3rd or 4th station (`3/4`, `4/4`)**, tapping **`+ Agregar otra`** inside `ComparisonPanel` minimizes the mobile sheet and **re-arms chained mode for 1 additional pin tap** (auto-disarming after each pick and hard-capping at `4/4`; users may also toggle `Comparar` / `Quitar de comparativa` inside any station's `StationDetail` card).
+  3. To add a **3rd or 4th station (`3/4`, `4/4`)**, tapping **`+ Agregar otra`** inside `ComparisonPanel` minimizes the mobile sheet and **re-arms chained mode for 1 additional pin tap** (auto-disarming after each pick and hard-capping at `4/4`; users may also tap **`+ A comparativa`** / **`Quitar`** inside any station's `StationDetail` card, which dynamically switches from `Comparar` at `0` queued stations to `+ A comparativa` once `>= 1` station is queued).
 - **Auto-Open & "+ Agregar otra" Ergonomics:**
   - **Desktop (`>= lg`):** `ComparisonPanel` opens **automatically** in the right sidebar as soon as `>= 2` stations are selected and remains visible alongside the map.
   - **Mobile (`< lg`):** Opens automatically as a bottom sheet upon adding station `2/4` (and upon completing `3/4` or `4/4`), exposing **`+ Agregar otra`** while `< 4` stations are selected.
@@ -181,18 +181,26 @@ To guarantee a zero-friction, clutter-free experience across narrow mobile scree
   - Tapping **`★ La más barata`** inside the calculator pans/focuses the map to preview the cheapest station **without overwriting** the user's `Estación seleccionada` in the top box, allowing effortless back-and-forth map comparison by tapping either box.
 - **`PriceSpectrum` Declutter:** Remove the `"Hasta $X vs. máx. (40 L)"` text completely from `PriceSpectrum.tsx`, keeping only Mínimo, Promedio, Máximo, station count, and the clean visual bar inside the collapsible summary.
 
-#### F. Visual Identity for `★ La más barata` (Unselected & Selected)
+#### F. Visual Identity, Inverted Active-Pin Focus & Colorblindness (CVD) Accessibility
 
-- **Distinct Semantic Token (`--color-price-best`):** Differentiate the single cheapest station (within active radius, or municipal fallback) from regular muted olive `"Barato"` pins (`#3e6b40`) without colliding with ochre `"Promedio"` pins:
-  - **Unselected:** **Vibrant Emerald (`#0f8a5f` light / `#10b981` dark)** capsule with a **warm Gold star (`#fbbf24`)** and crisp white/gold border.
-  - **Selected:** Preserves its **Vibrant Emerald + Gold `★` fill** (never turning solid purple and losing its `#1` identity) while adding **elevated scale (`1.14x`) + outer Violet brand focus halo (`0 0 0 4px rgba(122, 36, 146, 0.42)`)**.
-  - The **`★ Más barata`** floating map button mirrors this Emerald + Gold `★` accent.
+- **Colorblind-Safe Desert Palette (Machado 2009 CVD Calibrated + WCAG 2.1 AA):**
+  - Preserves the warm *Calypte costae* desert aesthetic while separating `Barato` onto the cool sage-spruce axis (`-b*`: `#2b6a58` light / `#3a7d69` dark), `Promedio` onto warm high-luminance golden ochre (`+b*`: `#a16f17` pin & `#9c6b16` text light / `#b07c1e` pin & `#dfa645` text dark), and `Caro` onto deep brick-terracotta (`#9e3322` light / `#b54230` dark) — tripling perceptual $\Delta E$ separation under **Protanopia** and **Deuteranopia** (`Barato vs Caro` lifted from `8.4–11.7` to `21.8–37.4`).
+- **Distinct Unselected `#1` Cheapest Token (`--color-price-best`):**
+  - Unselected `#1` cheapest station (outside active comparison) renders in **Emerald-Jade (`#0b8066` light / `#0d9476` dark)** with a **Gold star (`#fbbf24`)**.
+- **Inverted Active / Focused Station Capsule (White + Brand Purple):**
+  - Non-focused compared stations (`#1`–`#4`) render in **Brand Purple fill (`#7a2492`) with White text (`#ffffff`)**.
+  - Whenever **any** station is actively selected or previewed (tapping a pin on the map, clicking one of the 2–4 options in `ComparisonPanel`, clicking `★ Más barata`, or toggling `Estación seleccionada` / `★ La más barata` in `FuelCalculator`), its map pin **inverts to White fill (`#ffffff`) with Brand Purple text & `2px` border (`#7a2492`, `8.42:1` AAA contrast)** + elevated scale (`1.15x`) so the focused pin stands out immediately against every other compared or regular pin.
 
 #### G. Human-Readable Station Names (Corporate Suffix Cleanup)
 
 - **Non-Destructive Display Formatter (`formatearNombreEstacion` in `app/src/lib/format.ts`):**
   - Raw CNE station names arrive in ALL-CAPS fiscal registry format (`"OPERADORA RIO COLORADO, S. DE R.L. DE C.V."`, `"SERVICIO KINO S.A. DE C.V."`), wasting narrow mobile card space and fatiguing readability.
   - At the UI presentation layer (preserving raw permit/name strings untouched in static JSONs), strip trailing corporate suffixes (`S.A. DE C.V.`, `SA DE CV`, `S. DE R.L. DE C.V.`, `S.A.P.I. DE C.V.`, `S.C.`) and apply Spanish preposition-aware title-casing while keeping recognized short acronyms/brands uppercase (`PEMEX`, `BP`, `OXXO`, `SHELL`, `MOBIL`, `ARCO`, `G500`, `Z3`, `GP`, `CF`) -> **`Operadora Río Colorado`**, **`Servicio Kino`**.
+
+#### H. Official Currency Note & Search Engine Discoverability (SEO / GSC)
+
+- **CNE Currency Scope (`MXN/L` Only):** Both `api-reportediario.cne.gob.mx/api/EstacionServicio/Petroliferos` and the CRE/CNE XML feeds (`Acuerdo A/041/2018`) report `PrecioVigente` strictly in **Mexican Pesos per liter (`MXN/L`)**; no per-station USD/MXN exchange rate is transmitted by CNE. Any future USD conversion feature should source a single daily national reference rate (e.g., Banxico FIX) at the pipeline metadata level (`meta.json`).
+- **Google Search Console & Static SEO:** `app/index.html` includes permanent `<meta name="google-site-verification" ... />` ownership metadata, canonical URL (`https://sina-os.github.io/gasolina/`), Open Graph tags, and Schema.org `WebApplication` JSON-LD, paired with `app/public/googlee4baf5ea99d06a6e.html`, `robots.txt`, and `sitemap.xml` (all bypassed via `navigateFallbackDenylist` in Workbox so crawlers and browsers receive raw files directly).
 
 ---
 
@@ -269,6 +277,14 @@ To guarantee a zero-friction, clutter-free experience across narrow mobile scree
 - [X] **Step 7.6 — Verification & Production Rollout:**
   - Verify `npm --prefix app run lint` (`tsc -b --noEmit`), `npm --prefix app run build` (< 60 KB gzipped bundle budget), `uv run ruff check`, and `uv run pytest` pass with zero errors or warnings before merging `refactor/radical-ui-simplification` into `main`.
 
+### Phase 8 — CVD Colorblind Accessibility, Viewport Continuity & Search Console SEO (`feat/ux-a11y-seo`) ✅
+
+- [X] Lock Leaflet viewport (`center`, `zoom`, and user reference point) across `Magna` / `Premium` / `Diésel` fuel switches via `municipioKey` guard in `StationMap.tsx`.
+- [X] Invert actively focused/selected station pin to **White fill (`#ffffff`) + Brand Purple text & border (`#7a2492`)** across map clicks, `ComparisonPanel` selection, and `FuelCalculator` focus while keeping non-focused compared options Purple-with-White.
+- [X] Update contextual comparison button copy in `StationDetail.tsx` (`+ A comparativa` when adding to an active list) and standardize location labels from `"Mi GPS"` to `"Ubicación"`.
+- [X] Calibrate desert price palette (`index.css`, `StationMap.tsx`) for **Protanopia, Deuteranopia, and Tritanopia** (`Machado 2009` CVD simulation + WCAG 2.1 AA contrast), tripling red-green CVD $\Delta E$ separation without losing the warm *Calypte costae* identity.
+- [X] Configure Google Search Console verification (`<meta name="google-site-verification" ...>` + `app/public/googlee4baf5ea99d06a6e.html` with Workbox `navigateFallbackDenylist`), canonical metadata, Schema.org `WebApplication` JSON-LD, `robots.txt`, and `sitemap.xml`.
+
 ---
 
 ## 5. Production Readiness Checklist
@@ -289,4 +305,4 @@ To guarantee a zero-friction, clutter-free experience across narrow mobile scree
 - [X] Chained 1–4 comparison auto-arms on `1/4`, auto-opens and disarms at `2/4` (with `+ Agregar otra` for `3/4` & `4/4`), minimizes beneath `StationDetail` on mobile pin focus, ranks `#1`–`#4` by price, shows **`No vende [Combustible]`** instead of dropping stations on fuel switch, and uses plain `"Es $X más cara que la #1"` copy with full-card click targets.
 - [X] Clean human-readable station display names (`formatearNombreEstacion` stripping `S.A. DE C.V.` / `S. DE R.L. DE C.V.` legalese).
 - [X] Bi-directional non-destructive map focus between `Estación seleccionada` and `★ La más barata` in `FuelCalculator`, plus decluttered `PriceSpectrum`.
-- [X] Distinct Emerald + Gold `★` visual identity for `★ La más barata` in both unselected and selected states.
+- [X] Distinct Emerald-Jade + Gold `★` unselected `#1` identity, inverted White-with-Purple active pin focus, CVD-calibrated daltonismo-safe desert palette, preserved zoom on fuel switch, and Google Search Console verification + `sitemap.xml` / `robots.txt`.
