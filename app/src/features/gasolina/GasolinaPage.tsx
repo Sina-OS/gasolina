@@ -53,6 +53,7 @@ import {
 } from "@/features/gasolina/useGasolinaState";
 
 interface StationMapProps {
+  municipioKey: string;
   estaciones: MarcadorEstacion[];
   seleccionadoNumero: string | null;
   previewMapa: PreviewMapa | null;
@@ -175,14 +176,14 @@ export default function GasolinaPage() {
             );
           }
         } catch {
-          setAvisoGpsMun("No se pudo cargar el índice GPS. Elige tu municipio manualmente.");
+          setAvisoGpsMun("No se pudo cargar el índice de ubicación. Elige tu municipio manualmente.");
         } finally {
           setDetectandoGps(false);
         }
       },
       () => {
         setDetectandoGps(false);
-        setAvisoGpsMun("Permiso de ubicación denegado o sin señal GPS.");
+        setAvisoGpsMun("Permiso de ubicación denegado o sin señal disponible.");
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 },
     );
@@ -507,7 +508,7 @@ export default function GasolinaPage() {
                 className="inline-flex items-center justify-center gap-2 rounded-full bg-brand-600 px-6 py-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-brand-700 disabled:opacity-50"
               >
                 <IconPin className="size-4" />
-                {detectandoGps ? "Detectando tu municipio…" : "Usar mi ubicación GPS"}
+                {detectandoGps ? "Detectando tu municipio…" : "Usar mi ubicación"}
               </button>
 
               <button
@@ -634,6 +635,7 @@ export default function GasolinaPage() {
                 <div className="min-w-0 lg:col-span-8 xl:col-span-9">
                   <div className="relative isolate z-10 h-[calc(100dvh-7.5rem)] min-h-[460px] w-full lg:h-[calc(100dvh-7.25rem)] lg:min-h-[560px]">
                     <LazyStationMap
+                      municipioKey={`${estadoSel}:${munSel}`}
                       estaciones={marcadores}
                       seleccionadoNumero={st.seleccionadoNumero}
                       previewMapa={st.previewMapa}

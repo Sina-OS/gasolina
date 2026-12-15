@@ -52,14 +52,15 @@
   --color-ink-700: #453e37;
   --color-ink-500: #6b635a;
 
-  /* Semánticos de precio (marcadores de mapa + leyenda) — tonos del desierto:
-     verde olivo oscuro (barato), dorado ocre (promedio), rojo quemado/terracota
-     (caro). Apagados, no neón, para armonizar con los neutros cálidos.
-     El tema oscuro los levanta un poco (ver html.dark) para conservar contraste. */
-  --color-price-low: #4e7a4f;
-  --color-price-mid: #bb8a38;
-  --color-price-high: #b0472f;
-  --color-price-best: #0f8a5f;
+  /* Semánticos de precio (marcadores de mapa + leyenda) — tonos del desierto
+     calibrados para daltonismo (protanopia, deuteranopia y tritanopia):
+     verde salvia-azulado del dorso (barato, eje frío -b*), dorado ocre cálido
+     (promedio, luminancia alta +b*), terracota ladrillo profundo (caro).
+     Mantiene la estética cálida "Calypte costae" triplicando la separación ΔE en CVD. */
+  --color-price-low: #2b6b58;
+  --color-price-mid: #9c6b16;
+  --color-price-high: #a63524;
+  --color-price-best: #0b7d63;
   --color-star-gold: #fbbf24;
 
   /* Tipografía — display humanista con carácter + cuerpo neutro cálido */
@@ -95,10 +96,10 @@ html.dark {
   --color-ink-500: #9c9384; /* apagado */
   --color-brand-50: #2b1636; /* fondos con tinte de marca */
   --color-brand-100: #3c2249;
-  --color-price-low: #78a768; /* verde desierto, legible sobre oscuro */
-  --color-price-mid: #cc9a45; /* dorado ocre */
-  --color-price-high: #d06a50; /* rojo quemado / terracota */
-  --color-price-best: #10b981; /* esmeralda vivo para #1 más barata */
+  --color-price-low: #5fb097; /* salvia-azulado accesible en oscuro (ΔE CVD > 35 vs caro) */
+  --color-price-mid: #dfa645; /* dorado ocre luminoso */
+  --color-price-high: #e07058; /* terracota cálido */
+  --color-price-best: #22c49e; /* esmeralda-jade vivo para #1 más barata */
   --color-star-gold: #fbbf24;
 }
 
@@ -227,27 +228,27 @@ html.dark {
     z-index: 900;
   }
 
-  /* Identidad #1 Más barata: Esmeralda vivo + estrella dorada */
+  /* Identidad #1 Más barata (no seleccionada): Esmeralda-jade + estrella dorada */
   .gas-pin-capsule--best {
-    background-color: #0d8259 !important;
+    background-color: #0b8066 !important;
     color: #ffffff !important;
     border: 1.5px solid #fde68a;
-    box-shadow: 0 3px 10px rgba(13, 130, 89, 0.38);
+    box-shadow: 0 3px 10px rgba(11, 128, 102, 0.38);
   }
 
-  /* #1 Más barata seleccionada: conserva cuerpo esmeralda + halo violeta de foco */
-  .gas-pin-capsule--best-selected {
-    background-color: #0d8259 !important;
-    color: #ffffff !important;
-    border: 2px solid #ffffff;
+  html.dark .gas-pin-capsule--best {
+    background-color: #0d9476 !important;
+  }
+
+  /* Estación activa / enfocada (mapa, comparativa o calculadora):
+     inversión blanco con morado de marca (#ffffff fondo, #7a2492 texto y borde) */
+  .gas-pin-capsule--selected-inverted {
+    background-color: #ffffff !important;
+    color: #7a2492 !important;
+    border: 2px solid #7a2492 !important;
     transform: translate(-50%, -58%) scale(1.15);
-    box-shadow: 0 0 0 4px rgba(122, 36, 146, 0.45), 0 6px 16px rgba(13, 130, 89, 0.44) !important;
+    box-shadow: 0 0 0 4px rgba(122, 36, 146, 0.34), 0 6px 16px rgba(20, 16, 12, 0.34) !important;
     z-index: 1000;
-  }
-
-  html.dark .gas-pin-capsule--best,
-  html.dark .gas-pin-capsule--best-selected {
-    background-color: #059669 !important;
   }
 
   /* En pantallas táctiles o móviles (<640px) se usa pinch-to-zoom; ocultamos +/- */

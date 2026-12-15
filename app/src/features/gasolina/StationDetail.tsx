@@ -51,7 +51,7 @@ export function StationDetail({
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           {esMasBarataRef && (
-            <span className="mb-1 inline-flex items-center gap-1 rounded-full bg-[#0d8259] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white dark:bg-[#059669]">
+            <span className="mb-1 inline-flex items-center gap-1 rounded-full bg-[#0b8066] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white dark:bg-[#0d9476]">
               <span className="text-star-gold" aria-hidden="true">
                 ★
               </span>
@@ -121,7 +121,9 @@ export function StationDetail({
               ? "Quitar"
               : limiteAlcanzado
                 ? "Máx. 4"
-                : "Comparar"}
+                : comparadasCount > 0
+                  ? "+ A comparativa"
+                  : "Comparar"}
           </button>
 
           {mostrarVerComparativa && comparadasCount >= 2 && (

@@ -20,6 +20,7 @@ export interface MarcadorEstacion {
 }
 
 interface Props {
+  municipioKey: string;
   estaciones: MarcadorEstacion[];
   seleccionadoNumero: string | null;
   previewMapa: PreviewMapa | null;
@@ -43,14 +44,14 @@ const ZOOM_SOFT_RESET = 12;
 
 const HEX_CATEGORIA: Record<"light" | "dark", Record<Categoria, string>> = {
   light: {
-    Barato: "#3e6b40",
-    Promedio: "#b07f2e",
-    Caro: "#a84028",
+    Barato: "#2b6a58",
+    Promedio: "#a16f17",
+    Caro: "#9e3322",
   },
   dark: {
-    Barato: "#588b4c",
-    Promedio: "#b88632",
-    Caro: "#bd583e",
+    Barato: "#3a7d69",
+    Promedio: "#b07c1e",
+    Caro: "#b54230",
   },
 };
 
@@ -67,27 +68,36 @@ function escapeHtml(raw: string): string {
 function iconoCapsula(
   precio: number,
   bgHex: string,
-  destacado: boolean,
+  activoInvertido: boolean,
+  esComparada: boolean,
   prefijoHtml: string,
-  esMejorPrecio: boolean,
+  esMejorPrecioNoComp: boolean,
 ): L.DivIcon {
   const texto = `$${precio.toFixed(2)}`;
-  if (esMejorPrecio) {
-    const clsBest = destacado
-      ? "gas-pin-capsule gas-pin-capsule--best-selected"
-      : "gas-pin-capsule gas-pin-capsule--best";
+
+  // Active/focused station (from map tap, comparison click, or calculator): inverted White bg + Purple text
+  if (activoInvertido) {
     return L.divIcon({
-      html: `<div class="${clsBest}">${prefijoHtml}${texto}</div>`,
+      html: `<div class="gas-pin-capsule gas-pin-capsule--selected-inverted">${prefijoHtml}${texto}</div>`,
       className: "",
       iconSize: [0, 0],
       iconAnchor: [0, 0],
     });
   }
 
-  const ring = destacado
-    ? `box-shadow:0 0 0 4px ${bgHex}45, 0 4px 12px rgba(20,16,12,0.38);`
+  if (esMejorPrecioNoComp) {
+    return L.divIcon({
+      html: `<div class="gas-pin-capsule gas-pin-capsule--best">${prefijoHtml}${texto}</div>`,
+      className: "",
+      iconSize: [0, 0],
+      iconAnchor: [0, 0],
+    });
+  }
+
+  const ring = esComparada
+    ? `box-shadow:0 0 0 3px ${bgHex}40, 0 4px 12px rgba(20,16,12,0.34);`
     : "";
-  const cls = destacado ? "gas-pin-capsule gas-pin-capsule--active" : "gas-pin-capsule";
+  const cls = esComparada ? "gas-pin-capsule gas-pin-capsule--active" : "gas-pin-capsule";
 
   return L.divIcon({
     html: `<div class="${cls}" style="background:${bgHex};color:#ffffff;${ring}">${prefijoHtml}${texto}</div>`,
@@ -97,13 +107,21 @@ function iconoCapsula(
   });
 }
 
-function iconoPunto(hex: string, activo: boolean): L.DivIcon {
-  const sz = activo ? 16 : 12;
-  const ring = activo
+function iconoPunto(hex: string, activoInvertido: boolean, esComparada: boolean): L.DivIcon {
+  const sz = activoInvertido ? 16 : esComparada ? 14 : 12;
+  if (activoInvertido) {
+    return L.divIcon({
+      html: `<div class="gas-pin-dot gas-pin-dot--active" style="width:${sz}px;height:${sz}px;background:#ffffff;border:3px solid ${BRAND_SELECTED};box-shadow:0 0 0 3px rgba(122,36,146,0.35),0 2px 6px rgba(0,0,0,0.3)"></div>`,
+      className: "",
+      iconSize: [sz, sz],
+      iconAnchor: [sz / 2, sz / 2],
+    });
+  }
+  const ring = esComparada
     ? `0 0 0 3px ${hex}45, 0 2px 6px rgba(0,0,0,0.3)`
     : "0 1px 3px rgba(0,0,0,0.25)";
   return L.divIcon({
-    html: `<div class="gas-pin-dot ${activo ? "gas-pin-dot--active" : ""}" style="width:${sz}px;height:${sz}px;background:${hex};box-shadow:${ring}"></div>`,
+    html: `<div class="gas-pin-dot ${esComparada ? "gas-pin-dot--active" : ""}" style="width:${sz}px;height:${sz}px;background:${hex};box-shadow:${ring}"></div>`,
     className: "",
     iconSize: [sz, sz],
     iconAnchor: [sz / 2, sz / 2],
@@ -172,6 +190,7 @@ function centrarEstacion(
  * - Automatic Zoom-Out Soft Reset (`zoom < 12`)
  */
 export default function StationMap({
+  municipioKey,
   estaciones,
   seleccionadoNumero,
   previewMapa,
@@ -190,7 +209,7 @@ export default function StationMap({
   const tileRef = useRef<L.TileLayer | null>(null);
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
   const pinLayerRef = useRef<L.LayerGroup | null>(null);
-  const prevBoundsKeyRef = useRef<string>("");
+  const prevMunicipioKeyRef = useRef<string>("");
   const lastFitTsRef = useRef<number>(0);
   const [zoomActual, setZoomActual] = useState(12);
 
@@ -275,18 +294,15 @@ export default function StationMap({
     el.classList.toggle("cursor-crosshair", modoFijar);
   }, [modoFijar]);
 
-  // 4. Fit bounds when municipality station set loads
-  const boundsKey = estaciones.map((e) => e.numero).join(",");
+  // 4. Fit bounds ONLY when municipality changes (preserves user center & zoom across Magna/Premium/Diésel switches)
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || estaciones.length === 0) return;
-    if (prevBoundsKeyRef.current === boundsKey) return;
-    prevBoundsKeyRef.current = boundsKey;
+    if (!map || !municipioKey || estaciones.length === 0) return;
+    if (prevMunicipioKeyRef.current === municipioKey) return;
+    prevMunicipioKeyRef.current = municipioKey;
 
-    const puntoReciente =
-      punto?.fitTs != null && Date.now() - punto.fitTs < 5000;
-    if (puntoReciente && punto) {
-      lastFitTsRef.current = punto.fitTs!;
+    if (punto) {
+      if (punto.fitTs != null) lastFitTsRef.current = punto.fitTs;
       encuadrarRadio(map, punto.lat, punto.lng, radioKm, bottomPadding, false);
       setZoomActual(map.getZoom());
       return;
@@ -301,7 +317,7 @@ export default function StationMap({
       maxZoom: 14,
     });
     setZoomActual(map.getZoom());
-  }, [boundsKey, estaciones, bottomPadding, punto, radioKm]);
+  }, [municipioKey, estaciones, bottomPadding, punto, radioKm]);
 
   // 5. Render station markers (respecting BOTH empty-map visual reset & zoom < 12 soft reset)
   useEffect(() => {
@@ -310,17 +326,17 @@ export default function StationMap({
     layer.clearLayers();
 
     const paleta = HEX_CATEGORIA[tema];
-    const bestHex = tema === "dark" ? "#059669" : "#0d8259";
+    const bestHex = tema === "dark" ? "#0d9476" : "#0b8066";
     const colapsarTodo = etiquetasColapsadas || zoomActual < ZOOM_SOFT_RESET;
     const mostrarTodasCapsulas =
       !colapsarTodo && (zoomActual >= 14 || estaciones.length <= 16);
+    const focoActivoNumero = previewMapa?.numero ?? seleccionadoNumero;
 
     for (const e of estaciones) {
-      const sel = e.numero === seleccionadoNumero;
-      const esPreview = previewMapa?.numero === e.numero;
+      const activoInvertido = focoActivoNumero === e.numero;
       const compRank = rankComparadaPorNumero[e.numero];
       const esComp = compRank != null;
-      const destacado = sel || esPreview || esComp;
+      const destacado = activoInvertido || esComp;
       const fueraDeRadio = punto != null && e.dentroRadio === false && !destacado;
 
       const esTopDestacada =
@@ -331,17 +347,18 @@ export default function StationMap({
       const usarCapsula =
         !colapsarTodo && (destacado || esTopDestacada || mostrarTodasCapsulas);
 
-      const bgColor = e.esMasBarataRef
-        ? bestHex
-        : destacado
-          ? BRAND_SELECTED
+      const bgColor = esComp
+        ? BRAND_SELECTED
+        : e.esMasBarataRef
+          ? bestHex
           : paleta[e.categoria];
 
+      const starColor = activoInvertido ? "#d97706" : "#fbbf24";
       let prefijoHtml = "";
       if (e.esMasBarataRef && esComp) {
-        prefijoHtml = `<span style="color:#fbbf24" aria-hidden="true">★</span><span aria-hidden="true">#${compRank} </span>`;
+        prefijoHtml = `<span style="color:${starColor}" aria-hidden="true">★</span><span aria-hidden="true">#${compRank} </span>`;
       } else if (e.esMasBarataRef) {
-        prefijoHtml = `<span style="color:#fbbf24" aria-hidden="true">★</span>`;
+        prefijoHtml = `<span style="color:${starColor}" aria-hidden="true">★</span>`;
       } else if (esComp) {
         prefijoHtml = `<span aria-hidden="true">#${compRank} </span>`;
       }
@@ -350,13 +367,14 @@ export default function StationMap({
         ? iconoCapsula(
             e.precio,
             bgColor,
-            sel || esPreview || esComp,
+            activoInvertido,
+            esComp,
             prefijoHtml,
-            !!e.esMasBarataRef,
+            !!e.esMasBarataRef && !esComp,
           )
-        : iconoPunto(bgColor, destacado);
+        : iconoPunto(bgColor, activoInvertido, esComp);
 
-      const zOffset = sel || esPreview
+      const zOffset = activoInvertido
         ? 1000
         : esComp
           ? 920
