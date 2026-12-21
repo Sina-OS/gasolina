@@ -30,6 +30,7 @@ import {
 } from "@/lib/format";
 import { distKm } from "@/lib/geo";
 import { resolverMunicipioPorGps } from "@/lib/geoMunicipio";
+import { useI18n } from "@/lib/i18n";
 import { categorizar, type Categoria } from "@/lib/precios";
 import type { TipoCombustible } from "@/lib/types";
 
@@ -58,6 +59,7 @@ interface StationMapProps {
   seleccionadoNumero: string | null;
   previewMapa: PreviewMapa | null;
   rankComparadaPorNumero: Record<string, number>;
+  comparandoEncadenado?: boolean;
   etiquetasColapsadas: boolean;
   radioKm: number;
   punto: PuntoUsuario | null;
@@ -92,7 +94,16 @@ function esVistaMovil(): boolean {
   return typeof window !== "undefined" && window.innerWidth < 1024;
 }
 
+type AvisoGps =
+  | { kind: "detected"; municipio: string; estado: string }
+  | { kind: "out_of_mexico" }
+  | { kind: "bbox_error" }
+  | { kind: "denied" }
+  | { kind: "unsupported" }
+  | null;
+
 export default function GasolinaPage() {
+  const { t } = useI18n();
   const [params, setParams] = useUrlParams();
   const estadoSel = params.get("estado") ?? "";
   const munSel = params.get("municipio") ?? "";
@@ -107,7 +118,7 @@ export default function GasolinaPage() {
   const [espectroAbierto, setEspectroAbierto] = useState(false);
   const [recientes, setRecientes] = useState<UbicacionReciente[]>(() => leerRecientes());
   const [detectandoGps, setDetectandoGps] = useState(false);
-  const [avisoGpsMun, setAvisoGpsMun] = useState<string | null>(null);
+  const [avisoGps, setAvisoGps] = useState<AvisoGps>(null);
 
   useEffect(() => {
     dispatch({ type: "CHANGE_MUNICIPIO" });
@@ -139,27 +150,22 @@ export default function GasolinaPage() {
   }, []);
 
   useEffect(() => {
-    if (!avisoGpsMun) return;
-    const t = window.setTimeout(() => setAvisoGpsMun(null), 6000);
-    return () => window.clearTimeout(t);
-  }, [avisoGpsMun]);
+    if (!avisoGps) return;
+    const timer = window.setTimeout(() => setAvisoGps(null), 5500);
+    return () => window.clearTimeout(timer);
+  }, [avisoGps]);
 
   const detectarMunicipioPorGps = useCallback(() => {
     if (!navigator.geolocation) {
-      setAvisoGpsMun("Tu navegador no soporta geolocalización.");
+      setAvisoGps({ kind: "unsupported" });
       return;
     }
     setDetectandoGps(true);
-    setAvisoGpsMun(null);
+    setAvisoGps(null);
 
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         const { latitude: lat, longitude: lng } = pos.coords;
-        guardarCoordsUsuario(lat, lng);
-        dispatch({
-          type: "SET_PUNTO",
-          punto: { lat, lng, manual: false, fitTs: Date.now() },
-        });
         try {
           const bboxRes = await obtenerMunicipiosBbox();
           const encontrado = resolverMunicipioPorGps(
@@ -169,25 +175,37 @@ export default function GasolinaPage() {
             catalogo,
           );
           if (encontrado) {
-            setParams({ estado: encontrado.estado, municipio: encontrado.municipio });
+            guardarCoordsUsuario(lat, lng);
+            // Dispatch SET_PUNTO before setParams so CHANGE_MUNICIPIO preserves non-manual GPS pin
+            dispatch({
+              type: "SET_PUNTO",
+              punto: { lat, lng, manual: false, fitTs: Date.now() },
+            });
+            if (encontrado.estado !== estadoSel || encontrado.municipio !== munSel) {
+              setParams({ estado: encontrado.estado, municipio: encontrado.municipio });
+            }
+            setAvisoGps({
+              kind: "detected",
+              municipio: encontrado.municipio,
+              estado: encontrado.estado,
+            });
           } else {
-            setAvisoGpsMun(
-              "No encontramos un municipio cercano en México. Búscalo manualmente.",
-            );
+            // Outside Mexico (> 50 km from nearest municipality): keep current municipality untouched
+            setAvisoGps({ kind: "out_of_mexico" });
           }
         } catch {
-          setAvisoGpsMun("No se pudo cargar el índice de ubicación. Elige tu municipio manualmente.");
+          setAvisoGps({ kind: "bbox_error" });
         } finally {
           setDetectandoGps(false);
         }
       },
       () => {
         setDetectandoGps(false);
-        setAvisoGpsMun("Permiso de ubicación denegado o sin señal disponible.");
+        setAvisoGps({ kind: "denied" });
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 },
     );
-  }, [catalogo, dispatch, setParams]);
+  }, [catalogo, dispatch, estadoSel, munSel, setParams]);
 
   const query = useJsonQuery({
     key: `gasolina:${estadoSel}:${munSel}`,
@@ -264,16 +282,16 @@ export default function GasolinaPage() {
       if (enRadio.length > 0) {
         return {
           estacion: enRadio[0],
-          etiqueta: `La más barata en ${st.radioKm} km`,
+          etiqueta: t.cheapestInRadius(st.radioKm),
         };
       }
     }
 
     return {
       estacion: ordenadas[0],
-      etiqueta: "La más barata del municipio",
+      etiqueta: t.cheapestInMunicipality,
     };
-  }, [estacionesConPrecio, st.fuel, st.punto, st.radioKm]);
+  }, [estacionesConPrecio, st.fuel, st.punto, st.radioKm, t]);
 
   const rankPorNumero = useMemo(() => {
     const ordenadas = [...estacionesConPrecio].sort(
@@ -404,11 +422,11 @@ export default function GasolinaPage() {
     const m = st.calc.monto > 0 ? st.calc.monto : st.calc.tipo === "litros" ? 40 : 500;
     if (st.calc.tipo === "litros") {
       const costoRedondeado = Math.round(m * calcData.focoPrecio);
-      return `Tanque ${m} L · $${costoRedondeado.toLocaleString("es-MX")}`;
+      return `${t.tankShort} ${m} L · $${costoRedondeado.toLocaleString("es-MX")}`;
     }
     const litros = (m / calcData.focoPrecio).toFixed(1);
-    return `Tanque $${m} · ${litros} L`;
-  }, [st.calc, calcData]);
+    return `${t.tankShort} $${m} · ${litros} L`;
+  }, [st.calc, calcData, t]);
 
   const onSelectEstacion = useCallback(
     (numero: string) => {
@@ -462,6 +480,25 @@ export default function GasolinaPage() {
   const mostrarPanelComparar =
     st.panelCompararAbierto && totalComparadas > 0;
 
+  const textoAvisoGps = useMemo(() => {
+    if (!avisoGps) return null;
+    switch (avisoGps.kind) {
+      case "detected":
+        return t.locDetected(
+          capitalizar(avisoGps.municipio),
+          capitalizar(avisoGps.estado),
+        );
+      case "out_of_mexico":
+        return sinUbicacion ? t.locOutsideMxWelcome : t.locOutsideMxKeep;
+      case "bbox_error":
+        return t.locBboxError;
+      case "denied":
+        return t.locDenied;
+      case "unsupported":
+        return t.locUnsupported;
+    }
+  }, [avisoGps, sinUbicacion, t]);
+
   return (
     <div className="mx-auto w-full max-w-[1520px] px-3 py-2.5 sm:px-5 sm:py-3">
       <LocationPickerModal
@@ -477,13 +514,18 @@ export default function GasolinaPage() {
         onMoverPuntoEnMapa={() => dispatch({ type: "TOGGLE_MODO_FIJAR" })}
       />
 
-      {avisoGpsMun && (
+      {textoAvisoGps && (
         <p
           role="status"
           aria-live="polite"
-          className="mb-2.5 rounded-xl border border-sand-200 bg-sand-100 px-3.5 py-2 text-xs font-medium text-ink-700"
+          className={[
+            "mb-2.5 rounded-xl border px-3.5 py-2 text-xs font-medium",
+            avisoGps?.kind === "detected"
+              ? "border-price-best/35 bg-price-best/10 text-price-best"
+              : "border-sand-200 bg-sand-100 text-ink-700",
+          ].join(" ")}
         >
-          {avisoGpsMun}
+          {textoAvisoGps}
         </p>
       )}
 
@@ -491,13 +533,13 @@ export default function GasolinaPage() {
         <div className="mx-auto max-w-2xl py-8 sm:py-16">
           <div className="rounded-3xl border border-sand-200 bg-surface p-6 text-center shadow-[var(--shadow-card)] sm:p-10">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-700 dark:text-brand-200">
-              32 estados · Precios vigentes CNE
+              {t.heroBadge}
             </span>
             <h1 className="mt-4 text-balance text-3xl font-semibold text-ink-900 sm:text-4xl">
-              Encuentra la gasolina más barata antes de cargar
+              {t.heroTitle}
             </h1>
             <p className="mx-auto mt-2.5 max-w-md text-pretty text-sm text-ink-700 sm:text-base">
-              Explora el mapa oficial de Magna, Premium y Diésel en México, compara estaciones con un toque y calcula el costo real de tu tanque.
+              {t.heroBody}
             </p>
 
             <div className="mt-6 flex flex-col items-stretch justify-center gap-2.5 sm:flex-row sm:items-center">
@@ -508,7 +550,7 @@ export default function GasolinaPage() {
                 className="inline-flex items-center justify-center gap-2 rounded-full bg-brand-600 px-6 py-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-brand-700 disabled:opacity-50"
               >
                 <IconPin className="size-4" />
-                {detectandoGps ? "Detectando tu municipio…" : "Usar mi ubicación"}
+                {detectandoGps ? t.detectingMunicipality : t.useMyLocation}
               </button>
 
               <button
@@ -518,14 +560,14 @@ export default function GasolinaPage() {
                 className="inline-flex items-center justify-center gap-2 rounded-full border border-sand-300 bg-sand-50 px-6 py-3 text-sm font-semibold text-ink-900 transition-colors hover:bg-sand-100"
               >
                 <IconSearch className="size-4 text-ink-500" />
-                {cargandoCatalogo ? "Cargando catálogo…" : "Buscar municipio o estado"}
+                {cargandoCatalogo ? t.loadingCatalog : t.searchLocation}
               </button>
             </div>
 
             {recientes.length > 0 && (
               <div className="mt-6 border-t border-sand-200 pt-5">
                 <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-ink-500">
-                  Tus ubicaciones recientes
+                  {t.recentLocations}
                 </p>
                 <div className="flex flex-wrap justify-center gap-1.5">
                   {recientes.map((r) => (
@@ -597,31 +639,29 @@ export default function GasolinaPage() {
             </div>
           ) : noEncontrado ? (
             <ComingSoonState
-              titulo="Sin estaciones activas reportadas hoy"
-              detalle={`La CNE no registra estaciones con precios vigentes en ${capitalizar(
-                munSel,
-              )}, ${capitalizar(estadoSel)}.`}
+              titulo={t.noStationsTitle}
+              detalle={t.noStationsDetail(capitalizar(munSel), capitalizar(estadoSel))}
               accion={
                 <button
                   type="button"
                   onClick={() => setModalUbicacion(true)}
                   className="rounded-full bg-brand-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-700"
                 >
-                  Elegir otro municipio
+                  {t.chooseOtherMunicipality}
                 </button>
               }
             />
           ) : query.isError ? (
             <ErrorState
-              titulo="No pudimos descargar los precios"
-              detalle="Comprueba tu conexión e inténtalo nuevamente."
+              titulo={t.errorTitle}
+              detalle={t.errorDetail}
               accion={
                 <button
                   type="button"
                   onClick={() => query.refetch()}
                   className="rounded-full bg-brand-600 px-5 py-2 text-sm font-semibold text-white hover:bg-brand-700"
                 >
-                  Reintentar
+                  {t.retry}
                 </button>
               }
             />
@@ -640,6 +680,7 @@ export default function GasolinaPage() {
                       seleccionadoNumero={st.seleccionadoNumero}
                       previewMapa={st.previewMapa}
                       rankComparadaPorNumero={rankComparadaPorNumero}
+                      comparandoEncadenado={st.comparandoEncadenado}
                       etiquetasColapsadas={st.etiquetasColapsadas}
                       radioKm={st.radioKm}
                       punto={st.punto}
@@ -661,14 +702,7 @@ export default function GasolinaPage() {
                         radioKm={st.radioKm}
                         modoFijar={st.modoFijar}
                         tienePunto={!!st.punto}
-                        comparadasCount={totalComparadas}
-                        panelCompararAbierto={mostrarPanelComparar}
-                        mostrarBotonComparativa={
-                          !mostrarPanelComparar &&
-                          !st.comparandoEncadenado &&
-                          !seleccionada &&
-                          totalComparadas >= 2
-                        }
+                        detectandoUbicacion={detectandoGps}
                         etiquetaTanqueMovil={etiquetaTanqueMovil}
                         calcMovilAbierta={sheetCalcMovil}
                         onRadioChange={(radioKm) =>
@@ -677,21 +711,9 @@ export default function GasolinaPage() {
                         onToggleFijar={() =>
                           dispatch({ type: "TOGGLE_MODO_FIJAR" })
                         }
-                        onUbicarme={(lat, lng, fitTs) =>
-                          dispatch({
-                            type: "SET_PUNTO",
-                            punto: { lat, lng, manual: false, fitTs },
-                          })
-                        }
+                        onUbicarme={detectarMunicipioPorGps}
                         onQuitarPunto={() => dispatch({ type: "CLEAR_PUNTO" })}
                         onEnfocarMasBarata={enfocarMasBarata}
-                        onTogglePanelComparar={() => {
-                          setSheetCalcMovil(false);
-                          dispatch({
-                            type: "SET_PANEL_COMPARAR",
-                            abierto: !st.panelCompararAbierto,
-                          });
-                        }}
                         onToggleCalcMovil={() =>
                           setSheetCalcMovil((v) => !v)
                         }
@@ -707,7 +729,7 @@ export default function GasolinaPage() {
                               {totalComparadas}/{MAX_COMPARADAS}
                             </span>
                             <p className="text-xs font-semibold text-ink-900">
-                              Toca otra estación en el mapa para comparar
+                              {t.comparePrompt}
                             </p>
                           </div>
 
@@ -723,7 +745,7 @@ export default function GasolinaPage() {
                                 }
                                 className="tabular rounded-full bg-brand-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-brand-700"
                               >
-                                Ver ({totalComparadas})
+                                {t.viewCount(totalComparadas)}
                               </button>
                             )}
                             <button
@@ -733,7 +755,7 @@ export default function GasolinaPage() {
                               }
                               className="rounded-full border border-sand-300 bg-surface px-2.5 py-1 text-xs font-semibold text-ink-700 hover:bg-sand-100"
                             >
-                              Cancelar
+                              {t.cancel}
                             </button>
                           </div>
                         </div>
@@ -765,26 +787,17 @@ export default function GasolinaPage() {
                             )}
                             comparadasCount={totalComparadas}
                             maxComparadas={MAX_COMPARADAS}
-                            mostrarVerComparativa={
-                              totalComparadas >= 2 && !mostrarPanelComparar
-                            }
                             onToggleComparar={() =>
                               dispatch({
                                 type: "TOGGLE_COMPARAR",
                                 numero: seleccionada.numero,
                               })
                             }
-                            onAbrirComparativa={() =>
-                              dispatch({
-                                type: "SET_PANEL_COMPARAR",
-                                abierto: true,
-                              })
-                            }
                             onClose={() => dispatch({ type: "DESELECT" })}
                           />
 
-                          {/* Mobile Persistent Docked Minimized Comparison Bar directly beneath StationDetail */}
-                          {totalComparadas >= 2 && !mostrarPanelComparar && (
+                          {/* Single Mobile Docked Trigger directly beneath StationDetail */}
+                          {totalComparadas >= 1 && !mostrarPanelComparar && (
                             <button
                               type="button"
                               onClick={() =>
@@ -798,23 +811,23 @@ export default function GasolinaPage() {
                               <span className="inline-flex items-center gap-1.5">
                                 <IconCompare className="size-3.5 text-brand-600 dark:text-brand-300" />
                                 <span className="tabular">
-                                  Comparativa ({totalComparadas}/{MAX_COMPARADAS})
+                                  {t.compareListTrigger(totalComparadas)}
                                 </span>
                               </span>
-                              <span className="text-brand-700 dark:text-brand-300">
-                                Abrir lista ▲
+                              <span className="text-brand-700 dark:text-brand-300" aria-hidden="true">
+                                ▲
                               </span>
                             </button>
                           )}
                         </div>
                       )}
 
-                    {/* MOBILE STANDALONE DOCKED COMPARISON BAR (when StationDetail is closed & panel minimized) */}
+                    {/* SINGLE MOBILE STANDALONE DOCKED TRIGGER (when StationDetail & panels are closed) */}
                     {!seleccionada &&
                       !mostrarPanelComparar &&
                       !st.comparandoEncadenado &&
                       !sheetCalcMovil &&
-                      totalComparadas >= 2 && (
+                      totalComparadas >= 1 && (
                         <div className="pb-safe absolute inset-x-2.5 bottom-2.5 z-[405] lg:hidden">
                           <button
                             type="button"
@@ -829,11 +842,11 @@ export default function GasolinaPage() {
                             <span className="inline-flex items-center gap-1.5">
                               <IconCompare className="size-3.5 text-brand-600 dark:text-brand-300" />
                               <span className="tabular">
-                                Comparativa lista ({totalComparadas}/{MAX_COMPARADAS})
+                                {t.compareListTrigger(totalComparadas)}
                               </span>
                             </span>
-                            <span className="text-brand-700 dark:text-brand-300">
-                              Ver lista ▲
+                            <span className="text-brand-700 dark:text-brand-300" aria-hidden="true">
+                              ▲
                             </span>
                           </button>
                         </div>
@@ -883,7 +896,7 @@ export default function GasolinaPage() {
                           <button
                             type="button"
                             onClick={() => setSheetCalcMovil(false)}
-                            aria-label="Cerrar calculadora"
+                            aria-label={t.closeCalcAria}
                             className="absolute right-3 top-3 z-10 grid size-7 place-items-center rounded-full border border-sand-200 bg-surface text-ink-500 hover:bg-sand-100 hover:text-ink-900"
                           >
                             <IconClose className="size-3.5" />
@@ -891,7 +904,7 @@ export default function GasolinaPage() {
                           <FuelCalculator
                             tipo={st.calc.tipo}
                             monto={st.calc.monto}
-                            onTipo={(t) => dispatch({ type: "SET_CALC_TIPO", tipo: t })}
+                            onTipo={(tp) => dispatch({ type: "SET_CALC_TIPO", tipo: tp })}
                             onMonto={(n) =>
                               dispatch({ type: "SET_CALC_MONTO", monto: n })
                             }
@@ -916,8 +929,11 @@ export default function GasolinaPage() {
                               className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-medium text-ink-700"
                             >
                               <span className="tabular truncate">
-                                Rango municipal: {formatearPesos(kpis.min)} –{" "}
-                                {formatearPesos(kpis.max)} ({kpis.count} est.)
+                                {t.municipalRange(
+                                  formatearPesos(kpis.min),
+                                  formatearPesos(kpis.max),
+                                  kpis.count,
+                                )}
                               </span>
                               <IconChevronDown
                                 className={`size-3.5 shrink-0 text-ink-500 transition-transform ${
@@ -948,7 +964,7 @@ export default function GasolinaPage() {
                 </div>
 
                 {/* ZONE 2 (DESKTOP RIGHT PANEL — ABOVE THE FOLD):
-                    Auto-open ComparisonPanel + Bi-Directional FuelCalculator + Collapsible PriceSpectrum */}
+                    Auto-open ComparisonPanel (or single Lista comparativa trigger) + FuelCalculator + PriceSpectrum */}
                 <div className="hidden min-w-0 space-y-3 lg:sticky lg:top-15 lg:col-span-4 lg:block lg:max-h-[calc(100dvh-7.25rem)] lg:overflow-y-auto xl:col-span-3">
                   {mostrarPanelComparar ? (
                     <ComparisonPanel
@@ -983,7 +999,7 @@ export default function GasolinaPage() {
                       }
                     />
                   ) : (
-                    totalComparadas >= 2 && (
+                    totalComparadas >= 1 && (
                       <button
                         type="button"
                         onClick={() =>
@@ -997,11 +1013,11 @@ export default function GasolinaPage() {
                         <span className="inline-flex items-center gap-2">
                           <IconCompare className="size-4 text-brand-600 dark:text-brand-300" />
                           <span className="tabular">
-                            Comparativa minimizada ({totalComparadas}/{MAX_COMPARADAS})
+                            {t.compareListTrigger(totalComparadas)}
                           </span>
                         </span>
-                        <span className="text-brand-700 dark:text-brand-300">
-                          Desplegar
+                        <span className="text-brand-700 dark:text-brand-300" aria-hidden="true">
+                          ▲
                         </span>
                       </button>
                     )
@@ -1011,7 +1027,7 @@ export default function GasolinaPage() {
                     <FuelCalculator
                       tipo={st.calc.tipo}
                       monto={st.calc.monto}
-                      onTipo={(t) => dispatch({ type: "SET_CALC_TIPO", tipo: t })}
+                      onTipo={(tp) => dispatch({ type: "SET_CALC_TIPO", tipo: tp })}
                       onMonto={(n) => dispatch({ type: "SET_CALC_MONTO", monto: n })}
                       focoNombre={calcData.focoNombre}
                       focoPrecio={calcData.focoPrecio}
@@ -1035,8 +1051,11 @@ export default function GasolinaPage() {
                         className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-medium text-ink-700 hover:bg-sand-50"
                       >
                         <span className="tabular truncate">
-                          Rango municipal: {formatearPesos(kpis.min)} –{" "}
-                          {formatearPesos(kpis.max)} ({kpis.count} est.)
+                          {t.municipalRange(
+                            formatearPesos(kpis.min),
+                            formatearPesos(kpis.max),
+                            kpis.count,
+                          )}
                         </span>
                         <IconChevronDown
                           className={`size-3.5 shrink-0 text-ink-500 transition-transform ${

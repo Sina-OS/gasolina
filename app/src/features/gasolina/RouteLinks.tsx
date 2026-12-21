@@ -1,4 +1,5 @@
 import { urlsNavegacion } from "@/lib/geo";
+import { useI18n } from "@/lib/i18n";
 import { IconNavigation } from "@/components/ui/icons";
 
 interface Props {
@@ -13,10 +14,11 @@ interface Props {
  * Uses semantic `<a>` tags so iOS/Android launch native navigation apps directly.
  */
 export function RouteLinks({ lat, lng, nombre, compacto = false }: Props) {
+  const { t } = useI18n();
   const rutas = urlsNavegacion(lat, lng, nombre);
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Abrir ruta en aplicación de mapas">
+    <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={t.routeLinksAria}>
       {rutas.map((r, idx) => {
         const esPrimario = idx === 0;
         return (

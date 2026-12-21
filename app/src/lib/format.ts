@@ -4,9 +4,15 @@ const mxn = new Intl.NumberFormat("es-MX", {
   minimumFractionDigits: 2,
 });
 
-const fechaLarga = new Intl.DateTimeFormat("es-MX", {
+const fechaLargaEs = new Intl.DateTimeFormat("es-MX", {
   day: "numeric",
   month: "long",
+  year: "numeric",
+});
+
+const fechaLargaEn = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
   year: "numeric",
 });
 
@@ -28,11 +34,14 @@ export function formatearPesos(valor: number | null | undefined): string {
   return mxn.format(valor);
 }
 
-export function formatearFecha(iso: string | null | undefined): string {
+export function formatearFecha(
+  iso: string | null | undefined,
+  lang: "es" | "en" = "es",
+): string {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
-  return fechaLarga.format(d);
+  return (lang === "en" ? fechaLargaEn : fechaLargaEs).format(d);
 }
 
 /** Strips diacritics and lowercases for accent-insensitive search matching. */

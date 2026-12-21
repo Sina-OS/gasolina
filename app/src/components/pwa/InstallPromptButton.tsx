@@ -1,5 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 
+import { useI18n } from "@/lib/i18n";
+
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
@@ -27,6 +29,7 @@ function esIosSafari(): boolean {
  * ("Share -> Add to Home Screen" popover). Automatically hides once installed.
  */
 export function InstallPromptButton() {
+  const { t } = useI18n();
   const [deferred, setDeferred] = useState<BeforeInstallPromptEvent | null>(null);
   const [instalada, setInstalada] = useState(() => esModoStandalone());
   const [mostrarGuiaIos, setMostrarGuiaIos] = useState(false);
@@ -73,26 +76,26 @@ export function InstallPromptButton() {
         onClick={instalar}
         className="rounded-full border border-brand-600/30 bg-brand-50 px-3.5 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-100 dark:text-brand-200"
       >
-        Instalar app
+        {t.installApp}
       </button>
 
       {mostrarGuiaIos && (
         <div
           role="dialog"
-          aria-label="Cómo instalar en iPhone o iPad"
+          aria-label={t.iosInstallAria}
           className="absolute right-0 top-11 z-40 w-64 rounded-2xl border border-sand-200 bg-surface p-3.5 text-xs text-ink-700 shadow-[var(--shadow-card)]"
         >
-          <p className="font-semibold text-ink-900">Instalar en iPhone / iPad</p>
+          <p className="font-semibold text-ink-900">{t.iosInstallTitle}</p>
           <p className="mt-1 leading-relaxed">
-            En Safari toca el botón <strong>Compartir</strong> y elige{" "}
-            <strong>«Agregar a pantalla de inicio»</strong>.
+            {t.iosInstallPrefix} <strong>{t.iosInstallShare}</strong>{" "}
+            {t.iosInstallMid} <strong>{t.iosInstallAdd}</strong>.
           </p>
           <button
             type="button"
             onClick={() => setMostrarGuiaIos(false)}
             className="mt-2 font-semibold text-brand-600 hover:underline dark:text-brand-300"
           >
-            Entendido
+            {t.gotIt}
           </button>
         </div>
       )}

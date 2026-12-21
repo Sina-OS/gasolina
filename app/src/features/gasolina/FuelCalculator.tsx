@@ -1,4 +1,5 @@
 import { formatearPesos } from "@/lib/format";
+import { useI18n } from "@/lib/i18n";
 
 const PRESETS_LITROS = [20, 40, 60];
 const PRESETS_PESOS = [300, 500, 800];
@@ -38,6 +39,7 @@ export function FuelCalculator({
   etiquetaBarata,
   onEnfocarBarata,
 }: Props) {
+  const { t } = useI18n();
   const m = monto > 0 ? monto : tipo === "litros" ? 40 : 500;
   const presets = tipo === "litros" ? PRESETS_LITROS : PRESETS_PESOS;
 
@@ -58,22 +60,22 @@ export function FuelCalculator({
   let textoMensual: string | null = null;
 
   if (esMismaPrecio) {
-    textoDiferencia = "✓ Estás viendo la opción más económica";
+    textoDiferencia = t.calcBestAlready;
   } else if (tipo === "litros") {
     const diffMxn = Math.abs(costoFoco - costoBarata);
     const pct = ((diffMxn / costoFoco) * 100).toFixed(1);
     if (focoEsMasCara) {
-      textoDiferencia = `Ahorras ${formatearPesos(diffMxn)} (${pct}%) cargando en la más barata`;
-      textoMensual = `${formatearPesos(diffMxn * 4)}/mes cargando 4 veces`;
+      textoDiferencia = t.calcSaveMxn(formatearPesos(diffMxn), pct);
+      textoMensual = t.calcMonthly(formatearPesos(diffMxn * 4));
     } else {
-      textoDiferencia = `${formatearPesos(diffMxn)} menos que la referencia de tu radio`;
+      textoDiferencia = t.calcLessThanRef(formatearPesos(diffMxn));
     }
   } else {
     const diffLitros = Math.abs(litrosBarata - litrosFoco);
     if (focoEsMasCara) {
-      textoDiferencia = `Te rinde +${diffLitros.toFixed(2)} L más en la más barata`;
+      textoDiferencia = t.calcMoreLitersBest(diffLitros.toFixed(2));
     } else {
-      textoDiferencia = `Te rinde +${diffLitros.toFixed(2)} L más que la referencia de tu radio`;
+      textoDiferencia = t.calcMoreLitersRef(diffLitros.toFixed(2));
     }
   }
 
@@ -86,9 +88,9 @@ export function FuelCalculator({
   return (
     <div className="rounded-[var(--radius-card)] border border-sand-200 bg-surface p-4 shadow-[var(--shadow-card)]">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-base font-semibold text-ink-900">Calculadora de tanque</h3>
+        <h3 className="text-base font-semibold text-ink-900">{t.calcTitle}</h3>
         <span className="tabular text-xs font-medium text-ink-500">
-          {tipo === "litros" ? `${m} L` : `$${m}`}
+          {tipo === "litros" ? `${m} L` : `$${m} MXN`}
         </span>
       </div>
 
@@ -98,14 +100,14 @@ export function FuelCalculator({
           className={tab(tipo === "litros")}
           onClick={() => onTipo("litros")}
         >
-          Por litros
+          {t.byLiters}
         </button>
         <button
           type="button"
           className={tab(tipo === "pesos")}
           onClick={() => onTipo("pesos")}
         >
-          Por pesos
+          {t.byPesos}
         </button>
       </div>
 
@@ -133,11 +135,11 @@ export function FuelCalculator({
 
       <label className="mt-2 block">
         <span className="sr-only">
-          {tipo === "litros" ? "Cantidad en litros" : "Monto en pesos"}
+          {tipo === "litros" ? t.litersSr : t.pesosSr}
         </span>
         <div className="flex items-center gap-2 rounded-xl border border-sand-300 bg-surface px-3 py-1.5 focus-within:border-brand-600 focus-within:ring-2 focus-within:ring-brand-600/20">
           <span className="text-xs font-medium text-ink-500">
-            {tipo === "litros" ? "Litros" : "MXN $"}
+            {tipo === "litros" ? t.litersLabel : "MXN $"}
           </span>
           <input
             type="number"
@@ -166,7 +168,9 @@ export function FuelCalculator({
       >
         <div className="flex items-center justify-between gap-2">
           <span className="text-[11px] font-bold uppercase tracking-wide text-brand-700 dark:text-brand-300">
-            {tieneSeleccionManual ? "Estación seleccionada" : `Referencia · ${etiquetaBarata}`}
+            {tieneSeleccionManual
+              ? t.selectedStation
+              : `${t.referencePrefix} · ${etiquetaBarata}`}
           </span>
           <span className="tabular text-xs font-semibold text-ink-700">
             {formatearPesos(focoPrecio)}/L

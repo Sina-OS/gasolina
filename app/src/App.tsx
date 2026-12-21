@@ -3,15 +3,18 @@ import { InstallPromptButton } from "@/components/pwa/InstallPromptButton";
 import { OfflineBanner } from "@/components/pwa/OfflineBanner";
 import { ThemeToggle } from "@/components/theme/ThemeProvider";
 import GasolinaPage from "@/features/gasolina/GasolinaPage";
+import { LanguageToggle, useI18n } from "@/lib/i18n";
 
 export function App() {
+  const { t } = useI18n();
+
   return (
     <div className="flex min-h-dvh w-full max-w-[100vw] flex-col overflow-x-clip bg-sand-50">
       <a
         href="#contenido"
         className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-brand-600 focus:px-4 focus:py-2 focus:text-white"
       >
-        Saltar al contenido
+        {t.skipToContent}
       </a>
 
       <OfflineBanner />
@@ -35,6 +38,7 @@ export function App() {
           </div>
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <InstallPromptButton />
+            <LanguageToggle />
             <ThemeToggle />
           </div>
         </div>
@@ -45,7 +49,7 @@ export function App() {
       </main>
 
       <footer className="hidden border-t border-sand-200 py-4 text-center text-xs text-ink-500 lg:block">
-        Herramienta pública de código abierto por{" "}
+        {t.footerPrefix}{" "}
         <a
           href="https://github.com/Sina-OS/gasolina"
           target="_blank"
@@ -55,7 +59,7 @@ export function App() {
         >
           Sina-OS
         </a>{" "}
-        · Precios vigentes oficiales de CNE / CRE actualizados cada 6&nbsp;horas.
+        · {t.footerSuffix}
       </footer>
     </div>
   );

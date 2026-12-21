@@ -190,7 +190,7 @@ function reducer(state: GasolinaState, a: Accion): GasolinaState {
           comparadas: nuevas,
           comparandoEncadenado: false,
           panelCompararAbierto:
-            nuevas.length < 2 ? false : state.panelCompararAbierto,
+            nuevas.length === 0 ? false : state.panelCompararAbierto,
         };
       }
       if (state.comparadas.length >= MAX_COMPARADAS) {

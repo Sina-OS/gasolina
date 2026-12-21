@@ -13,6 +13,7 @@ export default defineConfig({
     VitePWA({
       registerType: "autoUpdate",
       includeAssets: [
+        "favicon-48x48.png",
         "sina-mark.svg",
         "apple-touch-icon.png",
         "pwa-192x192.png",
@@ -20,7 +21,7 @@ export default defineConfig({
         "pwa-maskable-512x512.png",
       ],
       manifest: {
-        name: "Gasolina — Sina-OS",
+        name: "Sina Gasolina",
         short_name: "Gasolina",
         description:
           "Compara precios oficiales de Magna, Premium y Diésel cerca de ti en México.",

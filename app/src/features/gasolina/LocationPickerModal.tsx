@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import type { UbicacionReciente } from "@/hooks/useUbicacion";
 import { capitalizar, normalizarBusqueda } from "@/lib/format";
+import { useI18n } from "@/lib/i18n";
 import {
   IconChevronLeft,
   IconChevronRight,
@@ -51,6 +52,7 @@ export function LocationPickerModal({
   onDetectarGps,
   onMoverPuntoEnMapa,
 }: Props) {
+  const { t } = useI18n();
   const [busqueda, setBusqueda] = useState("");
   const [estadoExplorado, setEstadoExplorado] = useState<string | null>(null);
   const [resaltado, setResaltado] = useState(0);
@@ -153,7 +155,7 @@ export function LocationPickerModal({
       }}
       role="dialog"
       aria-modal="true"
-      aria-label="Seleccionar estado y municipio"
+      aria-label={t.modalAria}
     >
       <div className="pb-safe flex max-h-[88dvh] w-full flex-col overflow-hidden rounded-t-3xl border border-sand-200 bg-surface shadow-2xl sm:max-h-[80dvh] sm:max-w-lg sm:rounded-3xl">
         {/* Top handle on mobile + header */}
@@ -161,15 +163,13 @@ export function LocationPickerModal({
           <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-sand-300 sm:hidden" aria-hidden="true" />
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h2 className="text-lg font-semibold text-ink-900">¿Dónde cargas gasolina?</h2>
-              <p className="text-xs text-ink-500">
-                Busca directo tu municipio o explora los 32 estados
-              </p>
+              <h2 className="text-lg font-semibold text-ink-900">{t.modalTitle}</h2>
+              <p className="text-xs text-ink-500">{t.modalSubtitle}</p>
             </div>
             <button
               type="button"
               onClick={onClose}
-              aria-label="Cerrar selector de ubicación"
+              aria-label={t.modalCloseAria}
               className="grid size-9 shrink-0 place-items-center rounded-full border border-sand-200 text-ink-700 hover:bg-sand-100"
             >
               <IconClose className="size-4" />
@@ -186,7 +186,7 @@ export function LocationPickerModal({
               autoComplete="off"
               spellcheck={false}
               value={busqueda}
-              placeholder="Ej. Hermosillo, Zapopan, Tijuana, Benito Juárez…"
+              placeholder={t.searchPlaceholder}
               onInput={(e) => {
                 setBusqueda(e.currentTarget.value);
                 setResaltado(0);
@@ -198,7 +198,7 @@ export function LocationPickerModal({
               <button
                 type="button"
                 onClick={() => setBusqueda("")}
-                aria-label="Limpiar búsqueda"
+                aria-label={t.clearSearchAria}
                 className="rounded-full px-1.5 text-sm font-semibold text-ink-500 hover:text-ink-900"
               >
                 ×
@@ -218,7 +218,7 @@ export function LocationPickerModal({
               className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-brand-50 px-3 py-2 text-xs font-semibold text-brand-700 transition-colors hover:bg-brand-100 disabled:opacity-50 dark:text-brand-200"
             >
               <IconPin className="size-3.5" />
-              {detectandoGps ? "Ubicando…" : "Usar mi ubicación"}
+              {detectandoGps ? t.locating : t.useMyLocation}
             </button>
 
             {municipioActual && onMoverPuntoEnMapa && (
@@ -231,7 +231,7 @@ export function LocationPickerModal({
                 className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-sand-300 bg-surface px-3 py-2 text-xs font-semibold text-ink-700 transition-colors hover:bg-sand-100"
               >
                 <IconTarget className="size-3.5" />
-                Mover punto en mapa
+                {t.movePinOnMap}
               </button>
             )}
           </div>
@@ -242,7 +242,7 @@ export function LocationPickerModal({
           {busqueda.trim() ? (
             resultadosBusqueda.length === 0 ? (
               <p className="py-10 text-center text-sm text-ink-500">
-                No encontramos municipios activos que coincidan con «{busqueda}».
+                {t.noSearchMatches(busqueda)}
               </p>
             ) : (
               <ul className="space-y-1" role="listbox">
@@ -286,7 +286,7 @@ export function LocationPickerModal({
               {recientes.length > 0 && (
                 <div>
                   <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-ink-500">
-                    Recientes
+                    {t.recentHeading}
                   </p>
                   <div className="flex flex-wrap gap-1.5">
                     {recientes.map((r) => {
@@ -322,7 +322,7 @@ export function LocationPickerModal({
                       className="inline-flex items-center gap-1 text-xs font-semibold text-brand-600 hover:underline dark:text-brand-300"
                     >
                       <IconChevronLeft className="size-3.5" />
-                      Todos los estados (32)
+                      {t.allStates}
                     </button>
                     <span className="text-xs font-semibold text-ink-900">
                       {capitalizar(estadoExplorado)} ({municipiosDelEstado.length})
@@ -355,7 +355,7 @@ export function LocationPickerModal({
               ) : (
                 <div>
                   <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-ink-500">
-                    Explorar los 32 estados
+                    {t.browseAllStates}
                   </p>
                   <ul className="grid grid-cols-1 gap-1 sm:grid-cols-2">
                     {estadosOrdenados.map((est) => (

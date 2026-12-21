@@ -216,7 +216,7 @@ html.dark {
     line-height: 1;
     white-space: nowrap;
     letter-spacing: -0.01em;
-    border: 1.5px solid #ffffff;
+    border: 1.5px solid #fbf8f2;
     box-shadow: 0 2px 8px rgba(20, 16, 12, 0.28);
     transform: translate(-50%, -50%);
     transition: transform 0.16s ease, box-shadow 0.16s ease;
@@ -231,7 +231,7 @@ html.dark {
   /* Identidad #1 Más barata (no seleccionada): Esmeralda-jade + estrella dorada */
   .gas-pin-capsule--best {
     background-color: #0b8066 !important;
-    color: #ffffff !important;
+    color: #fbf8f2 !important;
     border: 1.5px solid #fde68a;
     box-shadow: 0 3px 10px rgba(11, 128, 102, 0.38);
   }
@@ -241,14 +241,39 @@ html.dark {
   }
 
   /* Estación activa / enfocada (mapa, comparativa o calculadora):
-     inversión blanco con morado de marca (#ffffff fondo, #7a2492 texto y borde) */
+     inversión en beige cálido desértico + color semántico (morado solo en comparativa) */
   .gas-pin-capsule--selected-inverted {
-    background-color: #ffffff !important;
-    color: #7a2492 !important;
-    border: 2px solid #7a2492 !important;
+    background-color: #fbf8f2 !important;
     transform: translate(-50%, -58%) scale(1.15);
-    box-shadow: 0 0 0 4px rgba(122, 36, 146, 0.34), 0 6px 16px rgba(20, 16, 12, 0.34) !important;
     z-index: 1000;
+  }
+
+  html.dark .gas-pin-capsule--selected-inverted {
+    background-color: #f4eee2 !important;
+  }
+
+  /* Indicador sutil de pila cuando 2+ estaciones colisionan (<32 px) antes de spiderfy */
+  .gas-pin-capsule--stacked {
+    box-shadow: 2.5px 2.5px 0 0 #fbf8f2, 4px 4px 0 0 rgba(36, 31, 27, 0.42), 0 3px 8px rgba(20, 16, 12, 0.28);
+  }
+
+  .gas-pin-stack {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-left: 2px;
+    padding: 1px 4px;
+    border-radius: 9999px;
+    background: rgba(20, 16, 12, 0.28);
+    color: #fbf8f2;
+    font-size: 9.5px;
+    font-weight: 800;
+    line-height: 1.1;
+  }
+
+  .gas-pin-capsule--selected-inverted .gas-pin-stack {
+    background: rgba(36, 31, 27, 0.14);
+    color: inherit;
   }
 
   /* En pantallas táctiles o móviles (<640px) se usa pinch-to-zoom; ocultamos +/- */
@@ -260,7 +285,7 @@ html.dark {
 
   .gas-pin-dot {
     border-radius: 9999px;
-    border: 2px solid #ffffff;
+    border: 2px solid #fbf8f2;
     box-shadow: 0 1px 4px rgba(20, 16, 12, 0.28);
     transition: transform 0.16s ease, box-shadow 0.16s ease;
   }
