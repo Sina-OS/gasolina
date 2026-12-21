@@ -8,6 +8,7 @@ import {
 } from "@/components/ui/icons";
 import { RouteLinks } from "@/features/gasolina/RouteLinks";
 import { formatearNombreEstacion, formatearPesos } from "@/lib/format";
+import { etiquetaFuel, useI18n } from "@/lib/i18n";
 import type { EstacionGasolina, TipoCombustible } from "@/lib/types";
 
 export interface EstacionComparada {
@@ -20,12 +21,6 @@ export interface EstacionSinCombustible {
   estacion: EstacionGasolina;
   distKm: number | null;
 }
-
-const ETIQUETA_FUEL: Record<TipoCombustible, string> = {
-  magna: "Magna",
-  premium: "Premium",
-  diesel: "Diésel",
-};
 
 interface Props {
   /** Stations selling the active fuel, already sorted #1 (cheapest) -> #4 (priciest). */
@@ -69,6 +64,7 @@ export function ComparisonPanel({
   onClosePanel,
   onFocusStation,
 }: Props) {
+  const { lang, t } = useI18n();
   const [expandido, setExpandido] = useState(true);
   const touchStartY = useRef<number | null>(null);
 
@@ -77,7 +73,7 @@ export function ComparisonPanel({
 
   const ganadora = items[0] ?? null;
   const retadoras = items.slice(1);
-  const nombreFuel = ETIQUETA_FUEL[fuel];
+  const nombreFuel = etiquetaFuel(fuel, lang, true);
 
   const montoEfectivo =
     calcMonto > 0 ? calcMonto : calcTipo === "litros" ? 40 : 500;
@@ -137,7 +133,7 @@ export function ComparisonPanel({
         <button
           type="button"
           onClick={() => setExpandido((v) => !v)}
-          aria-label={expandido ? "Contraer comparativa" : "Expandir comparativa"}
+          aria-label={expandido ? t.collapseCompareAria : t.expandCompareAria}
           className="mb-1.5 flex w-full justify-center py-0.5"
         >
           <span className="h-1 w-10 rounded-full bg-sand-300" />
@@ -152,7 +148,7 @@ export function ComparisonPanel({
           </span>
           <div className="min-w-0">
             <h3 className="tabular truncate text-sm font-semibold text-ink-900">
-              Comparativa ({totalCount}/4)
+              {t.comparisonTitle(totalCount)}
             </h3>
             <p className="text-[11px] text-ink-500">
               {calcTipo === "litros" ? `${montoEfectivo} L` : `$${montoEfectivo} MXN`} ·{" "}
@@ -168,7 +164,7 @@ export function ComparisonPanel({
               onClick={onAgregarOtra}
               className="rounded-full border border-brand-600/45 bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-700 transition-colors hover:bg-brand-100 dark:text-brand-200"
             >
-              + Agregar otra
+              {t.addAnother}
             </button>
           )}
           <button
@@ -176,13 +172,13 @@ export function ComparisonPanel({
             onClick={onClear}
             className="rounded-full border border-sand-300 bg-sand-50 px-2.5 py-1 text-xs font-semibold text-ink-700 hover:bg-sand-100"
           >
-            Limpiar
+            {t.clear}
           </button>
           {esSheet && (
             <button
               type="button"
               onClick={() => setExpandido((v) => !v)}
-              aria-label={expandido ? "Ver resumen compacto" : "Desplegar detalle"}
+              aria-label={expandido ? t.collapseCompareAria : t.expandCompareAria}
               className="grid size-7 place-items-center rounded-full border border-sand-200 bg-surface text-ink-700"
             >
               <IconChevronDown
@@ -193,7 +189,7 @@ export function ComparisonPanel({
           <button
             type="button"
             onClick={onClosePanel}
-            aria-label="Minimizar panel de comparativa"
+            aria-label={t.minimizeCompareAria}
             className="grid size-7 place-items-center rounded-full border border-sand-200 bg-surface text-ink-500 hover:bg-sand-100 hover:text-ink-900"
           >
             <IconClose className="size-3.5" />
@@ -221,9 +217,7 @@ export function ComparisonPanel({
                 <span className="text-amber-500" aria-hidden="true">
                   ★
                 </span>
-                {items.length > 1
-                  ? "Opción #1 · La más barata"
-                  : "Opción #1 elegida"}
+                {items.length > 1 ? t.option1Cheapest : t.option1Selected}
               </span>
               <p className="mt-0.5 truncate text-sm font-semibold text-ink-900">
                 {ganadoraNombre}
@@ -231,7 +225,7 @@ export function ComparisonPanel({
               <p className="tabular truncate text-xs text-ink-500">
                 {formatearPesos(ganadora.precio)}/L
                 {ganadora.distKm != null
-                  ? ` · ${ganadora.distKm.toFixed(1)} km${ganadoraFuera ? " (fuera)" : ""}`
+                  ? ` · ${ganadora.distKm.toFixed(1)} km${ganadoraFuera ? ` ${t.outsideShort}` : ""}`
                   : ""}
               </p>
             </div>
@@ -242,7 +236,7 @@ export function ComparisonPanel({
                   {textoCostoGanadora}
                 </span>
                 <span className="text-[10px] text-ink-500">
-                  {calcTipo === "litros" ? `en ${montoEfectivo} L` : "rendimiento"}
+                  {calcTipo === "litros" ? t.inLiters(montoEfectivo) : t.yieldLabel}
                 </span>
               </div>
               <button
@@ -251,7 +245,7 @@ export function ComparisonPanel({
                   e.stopPropagation();
                   onRemove(ganadora.estacion.numero);
                 }}
-                aria-label={`Quitar ${ganadoraNombre}`}
+                aria-label={t.removeStationAria(ganadoraNombre)}
                 className="grid size-6 place-items-center rounded-full text-ink-500 hover:bg-sand-200 hover:text-ink-900"
               >
                 <IconClose className="size-3.5" />
@@ -277,7 +271,7 @@ export function ComparisonPanel({
         </div>
       ) : (
         <p className="mt-3 rounded-xl border border-dashed border-sand-300 px-3 py-2.5 text-center text-xs text-ink-500">
-          Ninguna de las estaciones elegidas vende <strong>{nombreFuel}</strong>.
+          {t.noneSellsFuel(nombreFuel)}
         </p>
       )}
 
@@ -297,14 +291,20 @@ export function ComparisonPanel({
 
             let etiquetaDelta = "";
             if (mismoPrecio) {
-              etiquetaDelta = "Mismo precio que la #1";
+              etiquetaDelta = t.samePriceAs1;
             } else if (calcTipo === "litros") {
               const extraMxn = diffLitro * montoEfectivo;
-              etiquetaDelta = `Es ${formatearPesos(extraMxn)} más cara que la #1 · +${formatearPesos(diffLitro)}/L`;
+              etiquetaDelta = t.moreExpensiveThan1(
+                formatearPesos(extraMxn),
+                formatearPesos(diffLitro),
+              );
             } else {
               const litrosItem = montoEfectivo / item.precio;
               const litrosMenos = Math.max(0, costoGanadora - litrosItem);
-              etiquetaDelta = `Rinde ${litrosMenos.toFixed(2)} L menos que la #1 · +${formatearPesos(diffLitro)}/L`;
+              etiquetaDelta = t.lessLitersThan1(
+                litrosMenos.toFixed(2),
+                formatearPesos(diffLitro),
+              );
             }
 
             const costoItemTxt =
@@ -339,7 +339,7 @@ export function ComparisonPanel({
                     <p className="tabular mt-0.5 truncate text-[11px] text-ink-500">
                       {formatearPesos(item.precio)}/L
                       {item.distKm != null
-                        ? ` · ${item.distKm.toFixed(1)} km${fuera ? " (fuera)" : ""}`
+                        ? ` · ${item.distKm.toFixed(1)} km${fuera ? ` ${t.outsideShort}` : ""}`
                         : ""}
                     </p>
                   </div>
@@ -354,7 +354,7 @@ export function ComparisonPanel({
                         e.stopPropagation();
                         onRemove(item.estacion.numero);
                       }}
-                      aria-label={`Quitar ${nombreItem}`}
+                      aria-label={t.removeStationAria(nombreItem)}
                       className="grid size-6 place-items-center rounded-full text-ink-500 hover:bg-sand-100 hover:text-ink-900"
                     >
                       <IconClose className="size-3.5" />
@@ -405,7 +405,7 @@ export function ComparisonPanel({
                       {nombreItem}
                     </p>
                     <p className="mt-0.5 text-[11px] font-medium text-ink-500">
-                      No vende {nombreFuel}
+                      {t.doesNotSell(nombreFuel)}
                       {item.distKm != null ? ` · ${item.distKm.toFixed(1)} km` : ""}
                     </p>
                   </div>
@@ -415,7 +415,7 @@ export function ComparisonPanel({
                       e.stopPropagation();
                       onRemove(item.estacion.numero);
                     }}
-                    aria-label={`Quitar ${nombreItem}`}
+                    aria-label={t.removeStationAria(nombreItem)}
                     className="grid size-6 shrink-0 place-items-center rounded-full text-ink-500 hover:bg-sand-200 hover:text-ink-900"
                   >
                     <IconClose className="size-3.5" />
@@ -431,7 +431,7 @@ export function ComparisonPanel({
               onClick={onAgregarOtra}
               className="w-full rounded-xl border border-dashed border-brand-600/40 bg-brand-50/40 px-3 py-2 text-center text-xs font-semibold text-brand-700 hover:bg-brand-50 dark:text-brand-200"
             >
-              + Toca aquí para elegir una 2.ª estación en el mapa
+              {t.pickSecondPrompt}
             </button>
           )}
         </div>
@@ -442,10 +442,7 @@ export function ComparisonPanel({
             onClick={() => setExpandido(true)}
             className="tabular mt-2 w-full text-left text-xs font-semibold text-brand-700 dark:text-brand-300"
           >
-            Toca para desplegar {retadoras.length + itemsSinPrecio.length}{" "}
-            {retadoras.length + itemsSinPrecio.length === 1
-              ? "estación más"
-              : "estaciones más"}
+            {t.expandMoreStations(retadoras.length + itemsSinPrecio.length)}
           </button>
         )
       )}

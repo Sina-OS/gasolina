@@ -52,8 +52,8 @@ Split from the original `sina` monolith into a dedicated repository, **Gasolina*
 | :--- | :--- | :--- |
 | **Static Batch Pipeline CLI** (`gasolina.pipeline.build`) | Ready | Live Official CRE/CNE XML sync (14,963 permits incl. `CNE/PL/...`), CNE price ETL, spatial outlier guard, stale fallback, `meta.json` & `municipios_bbox.json`. |
 | **Official Seed Sync CLI** (`gasolina.pipeline.refresh_coords`) | Ready | Syncs official government XML coordinates + CNE municipal tags + Nominatim fallback into `ubicaciones_gasolineras.parquet`. |
-| **Pure Preact + Native Leaflet UI** (`app/`) | Live | **~26.4 KB gzipped** main bundle + lazy-loaded `Leaflet` chunk; Map-first v1.3 workspace, Daltonismo-safe (CVD-calibrated) desert palette, inverted active pin focus, chained `#1`–`#4` comparison, and bi-directional tank calculator. |
-| **Installable Offline PWA & SEO** (`vite-plugin-pwa`) | Live | `manifest.webmanifest`, maskable + Apple icons, Workbox `NetworkFirst` (3s timeout) JSON caching, 1-tap `Ubicación` municipality detection, Google Search Console verification, Schema.org JSON-LD, `robots.txt` & `sitemap.xml`. |
+| **Pure Preact + Native Leaflet UI** (`app/`) | V1 Complete | **< 30 KB gzipped** main bundle + lazy-loaded `Leaflet` chunk; Map-first v1.4 workspace, bilingual `ES | EN`, Daltonismo-safe (CVD) palette, warm-beige semantic active pins, pixel-space spiderfy, proportional `2/5 km` zoom, chained `#1`–`#4` comparison, and bi-directional tank calculator. |
+| **Installable Offline PWA & SEO** (`vite-plugin-pwa`) | V1 Complete | `manifest.webmanifest`, `48x48`/`192x192`/`512x512` icons, Workbox `NetworkFirst` (3s timeout) JSON caching, 1-tap offline `Ubicación` municipality auto-inference (`<= 50 km`), Google Search Console verification, `Sina Gasolina` Schema.org `WebSite` + `WebApplication` JSON-LD, `robots.txt` & `sitemap.xml`. |
 | **GitHub Actions CI/CD & Cron** (`.github/workflows/`) | Live | `ci.yml` (Ruff + Pytest + TS + 60 KB bundle gate), `daily-prices.yml` (4 daily CNE cuts -> decoupled `build` + `deploy` to GitHub Pages), `refresh-coordinates.yml` (weekly Sunday seed sync). |
 
 ---
@@ -72,7 +72,7 @@ gasolina/
 │       ├── components/               # Freshness badge, theme toggle, PWA offline banner & install CTA
 │       ├── features/gasolina/        # Map-first v1.2 UI, FuelDropdown, ComparisonPanel, FuelCalculator, LocationPickerModal, StationMap, RouteLinks
 │       ├── hooks/                    # URL search params, recent locations, cached JSON query & catalog hooks
-│       ├── lib/                      # Haversine math, GPS bbox resolver, MAD price quantiles, static client
+│       ├── lib/                      # Haversine math, offline GPS bbox resolver, ES/EN i18n, MAD price quantiles, static client
 │       └── styles/                   # Tailwind CSS v4 tokens ("Calypte costae" light & dark theme)
 ├── datos/seeds/                      # Versioned national seeds (~390 KB total)
 │   ├── catalogo_municipios.json      # 32 states & 2,476 municipalities mapped to CNE IDs

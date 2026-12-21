@@ -8,6 +8,7 @@ import {
   type Tema,
 } from "@/lib/theme";
 import { IconMoon, IconSun } from "@/components/ui/icons";
+import { useI18n } from "@/lib/i18n";
 
 interface ThemeContextValue {
   tema: Tema;
@@ -40,13 +41,14 @@ export function useTheme(): ThemeContextValue {
 
 export function ThemeToggle() {
   const { tema, alternar } = useTheme();
+  const { t } = useI18n();
   const esOscuro = tema === "dark";
   return (
     <button
       type="button"
       onClick={alternar}
-      aria-label={esOscuro ? "Activar modo claro" : "Activar modo oscuro"}
-      title={esOscuro ? "Modo claro" : "Modo oscuro"}
+      aria-label={esOscuro ? t.lightModeAria : t.darkModeAria}
+      title={esOscuro ? t.lightModeTitle : t.darkModeTitle}
       className="grid size-9 place-items-center rounded-full border border-sand-300 bg-surface text-ink-700 hover:bg-sand-100"
     >
       {esOscuro ? <IconMoon className="size-5" /> : <IconSun className="size-5" />}

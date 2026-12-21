@@ -2,13 +2,10 @@ import { useEffect, useRef, useState } from "preact/hooks";
 
 import { IconCheck, IconChevronDown } from "@/components/ui/icons";
 import { formatearPesos } from "@/lib/format";
+import { etiquetaFuel, useI18n } from "@/lib/i18n";
 import type { TipoCombustible } from "@/lib/types";
 
-const FUELS: { key: TipoCombustible; label: string; desc: string }[] = [
-  { key: "magna", label: "Magna", desc: "Regular (< 91 oct)" },
-  { key: "premium", label: "Premium", desc: "Mayor octanaje (≥ 91)" },
-  { key: "diesel", label: "Diésel", desc: "Automotriz" },
-];
+const FUEL_KEYS: TipoCombustible[] = ["magna", "premium", "diesel"];
 
 interface Props {
   fuel: TipoCombustible;
@@ -27,6 +24,7 @@ export function FuelDropdown({
   minPorFuel,
   onChange,
 }: Props) {
+  const { lang, t } = useI18n();
   const [abierto, setAbierto] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
 
@@ -48,7 +46,13 @@ export function FuelDropdown({
     };
   }, [abierto]);
 
-  const actual = FUELS.find((f) => f.key === fuel) ?? FUELS[0];
+  const descPorFuel: Record<TipoCombustible, string> = {
+    magna: t.fuelDescMagna,
+    premium: t.fuelDescPremium,
+    diesel: t.fuelDescDiesel,
+  };
+
+  const etiquetaCortaActual = etiquetaFuel(fuel, lang, false);
   const minActual = minPorFuel[fuel];
 
   return (
@@ -58,11 +62,11 @@ export function FuelDropdown({
         onClick={() => setAbierto((v) => !v)}
         aria-haspopup="listbox"
         aria-expanded={abierto}
-        aria-label={`Combustible seleccionado: ${actual.label}`}
+        aria-label={t.fuelSelectedAria(etiquetaFuel(fuel, lang, true))}
         className="inline-flex items-center gap-1.5 rounded-2xl border border-sand-300 bg-surface px-3 py-1.5 text-xs font-semibold text-ink-900 shadow-xs transition-colors hover:border-brand-600/50 hover:bg-sand-50 sm:px-3.5 sm:text-sm"
       >
         <span className="inline-block size-2 rounded-full bg-brand-600" aria-hidden="true" />
-        <span>{actual.label}</span>
+        <span>{etiquetaCortaActual}</span>
         {minActual != null && (
           <span className="tabular hidden text-xs font-semibold text-price-best sm:inline">
             · {formatearPesos(minActual)}
@@ -78,22 +82,22 @@ export function FuelDropdown({
       {abierto && (
         <div
           role="listbox"
-          aria-label="Seleccionar tipo de combustible"
-          className="absolute right-0 top-full z-50 mt-1.5 w-56 overflow-hidden rounded-2xl border border-sand-200 bg-surface p-1.5 shadow-xl"
+          aria-label={t.fuelSelectAria}
+          className="absolute right-0 top-full z-50 mt-1.5 w-60 overflow-hidden rounded-2xl border border-sand-200 bg-surface p-1.5 shadow-xl"
         >
-          {FUELS.map((f) => {
-            const disp = disponibles.has(f.key);
-            const sel = f.key === fuel;
-            const minP = minPorFuel[f.key];
+          {FUEL_KEYS.map((key) => {
+            const disp = disponibles.has(key);
+            const sel = key === fuel;
+            const minP = minPorFuel[key];
             return (
               <button
-                key={f.key}
+                key={key}
                 type="button"
                 role="option"
                 aria-selected={sel}
                 disabled={!disp}
                 onClick={() => {
-                  onChange(f.key);
+                  onChange(key);
                   setAbierto(false);
                 }}
                 className={[
@@ -106,14 +110,16 @@ export function FuelDropdown({
               >
                 <span className="min-w-0">
                   <span className="flex items-center gap-1.5 text-xs font-semibold text-ink-900 sm:text-sm">
-                    {f.label}
+                    {etiquetaFuel(key, lang, true)}
                     {sel && <IconCheck className="size-3.5 text-brand-600 dark:text-brand-300" />}
                   </span>
-                  <span className="block text-[11px] text-ink-500">{f.desc}</span>
+                  <span className="block text-[11px] text-ink-500">
+                    {descPorFuel[key]}
+                  </span>
                 </span>
 
                 <span className="tabular shrink-0 text-xs font-bold text-price-best">
-                  {minP != null ? `desde ${formatearPesos(minP)}` : "N/D"}
+                  {minP != null ? t.fromPrice(formatearPesos(minP)) : t.notAvailableShort}
                 </span>
               </button>
             );

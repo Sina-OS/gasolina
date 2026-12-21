@@ -7,8 +7,11 @@
       content="M1AZITvvfaqeb3WQJAiZb6pwyTdVmPRs_FTuNTmRNEo"
     />
     <meta name="robots" content="index, follow" />
+    <meta name="application-name" content="Sina Gasolina" />
     <link rel="canonical" href="https://sina-os.github.io/gasolina/" />
-    <link rel="icon" type="image/svg+xml" href="./sina-mark.svg" />
+    <link rel="icon" type="image/png" sizes="48x48" href="./favicon-48x48.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./pwa-192x192.png" />
+    <link rel="shortcut icon" type="image/png" href="./favicon-48x48.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta
@@ -18,40 +21,52 @@
     <meta name="theme-color" content="#fbf8f2" id="meta-theme-color" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-title" content="Gasolina" />
+    <meta name="apple-mobile-web-app-title" content="Sina Gasolina" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta property="og:title" content="Gasolina México — Precios oficiales hoy | Sina-OS" />
+    <meta property="og:title" content="Sina Gasolina — Precios de gasolina hoy en México" />
     <meta
       property="og:description"
       content="Encuentra la gasolinera más barata cerca de ti en México con precios oficiales de la CNE actualizados cada 6 horas. Gratis, sin anuncios y open source."
     />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://sina-os.github.io/gasolina/" />
-    <meta property="og:site_name" content="Gasolina — Sina-OS" />
+    <meta property="og:site_name" content="Sina Gasolina" />
     <meta property="og:locale" content="es_MX" />
+    <meta property="og:locale:alternate" content="en_US" />
     <meta property="og:image" content="https://sina-os.github.io/gasolina/pwa-512x512.png" />
     <meta name="twitter:card" content="summary" />
-    <title>Gasolina México — Precios oficiales Magna, Premium y Diésel | Sina-OS</title>
+    <title>Sina Gasolina — Precios de gasolina hoy en México</title>
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
-        "@type": "WebApplication",
-        "name": "Gasolina — Sina-OS",
-        "url": "https://sina-os.github.io/gasolina/",
-        "inLanguage": "es-MX",
-        "applicationCategory": "NavigationApplication",
-        "operatingSystem": "All",
-        "description": "Aplicación web gratuita y de código abierto para comparar precios vigentes oficiales de gasolina Magna, Premium y Diésel reportados a la CNE en México.",
-        "offers": {
-          "@type": "Offer",
-          "price": "0",
-          "priceCurrency": "MXN"
-        },
-        "author": {
-          "@type": "Organization",
-          "name": "Sina-OS",
-          "url": "https://github.com/Sina-OS"
-        }
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "name": "Sina Gasolina",
+            "alternateName": ["Gasolina — Sina-OS", "Sina-OS Gasolina"],
+            "url": "https://sina-os.github.io/gasolina/",
+            "inLanguage": ["es-MX", "en"]
+          },
+          {
+            "@type": "WebApplication",
+            "name": "Sina Gasolina",
+            "url": "https://sina-os.github.io/gasolina/",
+            "inLanguage": ["es-MX", "en"],
+            "applicationCategory": "NavigationApplication",
+            "operatingSystem": "All",
+            "description": "Aplicación web gratuita y de código abierto para comparar precios vigentes oficiales de gasolina Magna, Premium y Diésel reportados a la CNE en México.",
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "MXN"
+            },
+            "author": {
+              "@type": "Organization",
+              "name": "Sina-OS",
+              "url": "https://github.com/Sina-OS"
+            }
+          }
+        ]
       }
     </script>
   </head>

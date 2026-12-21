@@ -1,7 +1,10 @@
 import { useEffect, useState } from "preact/hooks";
 
+import { useI18n } from "@/lib/i18n";
+
 /** Non-intrusive banner displayed when the device loses network connectivity. */
 export function OfflineBanner() {
+  const { t } = useI18n();
   const [online, setOnline] = useState(() =>
     typeof navigator !== "undefined" ? navigator.onLine : true,
   );
@@ -24,7 +27,7 @@ export function OfflineBanner() {
       role="status"
       className="border-b border-sand-300 bg-sand-100 px-4 py-2 text-center text-xs font-medium text-ink-700"
     >
-      Sin conexión a internet · Puedes seguir consultando los municipios guardados en tu dispositivo.
+      {t.offlineBanner}
     </div>
   );
 }

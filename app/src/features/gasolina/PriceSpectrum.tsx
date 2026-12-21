@@ -1,4 +1,5 @@
 import { formatearPesos } from "@/lib/format";
+import { etiquetaCategoria, useI18n } from "@/lib/i18n";
 import { CLASE_PRECIO, type Categoria } from "@/lib/precios";
 
 interface Props {
@@ -31,6 +32,7 @@ export function PriceSpectrum({
   categoriaSeleccionada,
   compacto = false,
 }: Props) {
+  const { lang, t } = useI18n();
   const promLeft = posPct(prom, min, max);
   const selLeft =
     precioSeleccionado != null ? posPct(precioSeleccionado, min, max) : null;
@@ -46,7 +48,7 @@ export function PriceSpectrum({
       <div className="flex items-baseline justify-between gap-2">
         <div>
           <span className="block text-[11px] font-semibold uppercase tracking-wide text-price-low">
-            Mínimo
+            {t.specMin}
           </span>
           <span className="tabular text-lg font-bold text-price-low sm:text-xl">
             {formatearPesos(min)}
@@ -55,7 +57,7 @@ export function PriceSpectrum({
 
         <div className="text-center">
           <span className="block text-[11px] font-semibold uppercase tracking-wide text-ink-500">
-            Promedio · {count} est.
+            {t.specAvg(count)}
           </span>
           <span className="tabular text-sm font-semibold text-ink-900 sm:text-base">
             {formatearPesos(prom)}
@@ -64,7 +66,7 @@ export function PriceSpectrum({
 
         <div className="text-right">
           <span className="block text-[11px] font-semibold uppercase tracking-wide text-price-high">
-            Máximo
+            {t.specMax}
           </span>
           <span className="tabular text-lg font-bold text-price-high sm:text-xl">
             {formatearPesos(max)}
@@ -87,7 +89,7 @@ export function PriceSpectrum({
         <div
           className="pointer-events-none absolute top-0.5 h-3.5 w-0.5 -translate-x-1/2 rounded-full bg-ink-900/70"
           style={{ left: `${promLeft}%` }}
-          title={`Promedio: ${formatearPesos(prom)}`}
+          title={t.specAvgTitle(formatearPesos(prom))}
           aria-hidden="true"
         />
 
@@ -106,14 +108,14 @@ export function PriceSpectrum({
       <div className="mt-2 flex items-center text-[11px] text-ink-500">
         {precioSeleccionado != null && categoriaSeleccionada ? (
           <span className="truncate">
-            Selección:{" "}
+            {t.specSelection}{" "}
             <strong className={`tabular ${CLASE_PRECIO[categoriaSeleccionada]}`}>
               {formatearPesos(precioSeleccionado)}
             </strong>{" "}
-            ({categoriaSeleccionada})
+            ({etiquetaCategoria(categoriaSeleccionada, lang)})
           </span>
         ) : (
-          <span>Brecha en tu municipio: {formatearPesos(spread)}/L</span>
+          <span>{t.specSpread(formatearPesos(spread))}</span>
         )}
       </div>
     </div>

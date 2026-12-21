@@ -1,5 +1,6 @@
 """Tests for Gasolina seed datasets, spatial outlier guards, and static exporters."""
 import json
+import struct
 from pathlib import Path
 
 import pyarrow as pa
@@ -233,5 +234,20 @@ def test_daily_prices_workflow_decouples_build_and_deploy_jobs():
     assert "needs: build" in content
     assert "actions/upload-pages-artifact@v4" in content
     assert "actions/deploy-pages@v5" in content
+
+
+def test_v1_favicon_and_search_identity_assets():
+    fav_path = BASE_DIR / "app" / "public" / "favicon-48x48.png"
+    assert fav_path.exists(), "favicon-48x48.png must exist in app/public/"
+    raw = fav_path.read_bytes()
+    assert raw[:8] == b"\x89PNG\r\n\x1a\n"
+    width, height = struct.unpack(">II", raw[16:24])
+    assert (width, height) == (48, 48)
+
+    html = (BASE_DIR / "app" / "index.html").read_text(encoding="utf-8")
+    assert "favicon-48x48.png" in html
+    assert "google-site-verification" in html
+    assert '"@type": "WebSite"' in html
+    assert "Sina Gasolina" in html
 
 
