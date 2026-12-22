@@ -113,7 +113,9 @@ export const STRINGS = {
     pinClearAria: "Quitar punto de referencia",
     mapPinManualTip: "Tu punto (arrástralo para mover)",
     mapPinGpsTip: "Tu ubicación (arrástrala para ajustar)",
-    mapCheapestTag: "★ Más barata",
+    mapCheapestTag: "Más barata",
+    clusterTooltip: (n: number, minPrecio: string) =>
+      `${n} estaciones aquí · desde ${minPrecio}/L (toca para abrir)`,
 
     // Station detail
     cheapestBadge: "La más barata",
@@ -282,7 +284,9 @@ export const STRINGS = {
     pinClearAria: "Clear reference pin",
     mapPinManualTip: "Your pin (drag to move)",
     mapPinGpsTip: "Your location (drag to adjust)",
-    mapCheapestTag: "★ Cheapest",
+    mapCheapestTag: "Cheapest",
+    clusterTooltip: (n: number, minPrecio: string) =>
+      `${n} stations here · from ${minPrecio}/L (tap to expand)`,
 
     // Station detail
     cheapestBadge: "Cheapest",

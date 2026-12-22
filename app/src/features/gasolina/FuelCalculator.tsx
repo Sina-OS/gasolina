@@ -1,3 +1,4 @@
+import { IconClose } from "@/components/ui/icons";
 import { formatearPesos } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 
@@ -22,6 +23,9 @@ interface Props {
   barataPrecio: number;
   etiquetaBarata: string;
   onEnfocarBarata?: () => void;
+
+  /** Optional mobile sheet close callback rendered inline in the header without overlapping content. */
+  onClose?: () => void;
 }
 
 export function FuelCalculator({
@@ -38,6 +42,7 @@ export function FuelCalculator({
   barataPrecio,
   etiquetaBarata,
   onEnfocarBarata,
+  onClose,
 }: Props) {
   const { t } = useI18n();
   const m = monto > 0 ? monto : tipo === "litros" ? 40 : 500;
@@ -89,9 +94,16 @@ export function FuelCalculator({
     <div className="rounded-[var(--radius-card)] border border-sand-200 bg-surface p-4 shadow-[var(--shadow-card)]">
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-base font-semibold text-ink-900">{t.calcTitle}</h3>
-        <span className="tabular text-xs font-medium text-ink-500">
-          {tipo === "litros" ? `${m} L` : `$${m} MXN`}
-        </span>
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={t.closeCalcAria}
+            className="grid size-7 shrink-0 place-items-center rounded-full border border-sand-200 bg-surface text-ink-500 hover:bg-sand-100 hover:text-ink-900"
+          >
+            <IconClose className="size-3.5" />
+          </button>
+        )}
       </div>
 
       <div className="mt-2.5 flex gap-1 rounded-xl bg-sand-100 p-1">
@@ -195,9 +207,6 @@ export function FuelCalculator({
       >
         <div className="flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-price-best">
-            <span className="text-amber-500" aria-hidden="true">
-              ★
-            </span>
             {etiquetaBarata}
           </span>
           <span className="tabular text-sm font-bold text-ink-900">{valorBarata}</span>

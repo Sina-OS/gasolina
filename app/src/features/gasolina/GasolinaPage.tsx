@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
 import { FreshnessBadge } from "@/components/data/FreshnessBadge";
 import {
   IconChevronDown,
-  IconClose,
   IconCompare,
   IconPin,
   IconSearch,
@@ -892,33 +891,24 @@ export default function GasolinaPage() {
                     {/* MOBILE ON-DEMAND TANK CALCULATOR BOTTOM SHEET */}
                     {sheetCalcMovil && calcData && (
                       <div className="pb-safe absolute inset-x-2.5 bottom-2.5 z-[420] max-h-[82%] space-y-2 overflow-y-auto overscroll-contain rounded-2xl lg:hidden">
-                        <div className="relative">
-                          <button
-                            type="button"
-                            onClick={() => setSheetCalcMovil(false)}
-                            aria-label={t.closeCalcAria}
-                            className="absolute right-3 top-3 z-10 grid size-7 place-items-center rounded-full border border-sand-200 bg-surface text-ink-500 hover:bg-sand-100 hover:text-ink-900"
-                          >
-                            <IconClose className="size-3.5" />
-                          </button>
-                          <FuelCalculator
-                            tipo={st.calc.tipo}
-                            monto={st.calc.monto}
-                            onTipo={(tp) => dispatch({ type: "SET_CALC_TIPO", tipo: tp })}
-                            onMonto={(n) =>
-                              dispatch({ type: "SET_CALC_MONTO", monto: n })
-                            }
-                            focoNombre={calcData.focoNombre}
-                            focoPrecio={calcData.focoPrecio}
-                            tieneSeleccionManual={calcData.tieneSeleccionManual}
-                            vistaActivaMapa={calcData.vistaActivaMapa}
-                            onEnfocarSeleccionada={previsualizarSeleccionadaCalc}
-                            barataNombre={calcData.barataNombre}
-                            barataPrecio={calcData.barataPrecio}
-                            etiquetaBarata={calcData.etiquetaBarata}
-                            onEnfocarBarata={previsualizarBarataCalc}
-                          />
-                        </div>
+                        <FuelCalculator
+                          tipo={st.calc.tipo}
+                          monto={st.calc.monto}
+                          onTipo={(tp) => dispatch({ type: "SET_CALC_TIPO", tipo: tp })}
+                          onMonto={(n) =>
+                            dispatch({ type: "SET_CALC_MONTO", monto: n })
+                          }
+                          focoNombre={calcData.focoNombre}
+                          focoPrecio={calcData.focoPrecio}
+                          tieneSeleccionManual={calcData.tieneSeleccionManual}
+                          vistaActivaMapa={calcData.vistaActivaMapa}
+                          onEnfocarSeleccionada={previsualizarSeleccionadaCalc}
+                          barataNombre={calcData.barataNombre}
+                          barataPrecio={calcData.barataPrecio}
+                          etiquetaBarata={calcData.etiquetaBarata}
+                          onEnfocarBarata={previsualizarBarataCalc}
+                          onClose={() => setSheetCalcMovil(false)}
+                        />
 
                         {kpis && (
                           <div className="rounded-[var(--radius-card)] border border-sand-200 bg-surface shadow-md">

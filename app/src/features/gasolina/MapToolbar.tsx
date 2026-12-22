@@ -49,16 +49,13 @@ export function MapToolbar({
   return (
     <div className="pointer-events-none space-y-1.5">
       <div className="flex items-start justify-between gap-2">
-        {/* TOP-LEFT CLUSTER: ★ Más barata + Mobile Live Tank Pill */}
+        {/* TOP-LEFT CLUSTER: Más barata + Mobile Live Tank Pill */}
         <div className="pointer-events-auto flex min-w-0 flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={onEnfocarMasBarata}
             className="inline-flex items-center gap-1.5 rounded-full border border-amber-200/80 bg-[#0b8066] px-3 py-1.5 text-xs font-bold text-[#fbf8f2] shadow-md transition-transform hover:bg-[#096b55] active:scale-95 dark:bg-[#0d9476] dark:hover:bg-[#0b7d63]"
           >
-            <span className="text-star-gold" aria-hidden="true">
-              ★
-            </span>
             <span>{t.cheapestBtn}</span>
           </button>
 
