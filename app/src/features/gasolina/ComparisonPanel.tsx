@@ -214,9 +214,6 @@ export function ComparisonPanel({
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0 flex-1">
               <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-price-best">
-                <span className="text-amber-500" aria-hidden="true">
-                  ★
-                </span>
                 {items.length > 1 ? t.option1Cheapest : t.option1Selected}
               </span>
               <p className="mt-0.5 truncate text-sm font-semibold text-ink-900">
