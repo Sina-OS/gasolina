@@ -362,6 +362,34 @@ html.dark {
     animation: gas-spider-leg-in 220ms ease-out both;
   }
 
+  /* Micro-toast flotante sutil para avisos de ubicación (sin mover el layout) */
+  @keyframes gas-toast-fade {
+    0% {
+      opacity: 0;
+      transform: translateY(-4px) scale(0.97);
+    }
+    12% {
+      opacity: 0.94;
+      transform: translateY(0) scale(1);
+    }
+    72% {
+      opacity: 0.94;
+      transform: translateY(0) scale(1);
+    }
+    100% {
+      opacity: 0;
+      transform: translateY(-3px) scale(0.98);
+    }
+  }
+
+  .gas-toast-subtle {
+    animation: gas-toast-fade 2600ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
+  .gas-toast-subtle--long {
+    animation: gas-toast-fade 4200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
   /* En pantallas táctiles o móviles (<640px) se usa pinch-to-zoom; ocultamos +/- */
   @media (max-width: 639px), (pointer: coarse) {
     .leaflet-control-zoom {

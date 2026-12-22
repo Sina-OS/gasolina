@@ -76,8 +76,7 @@ export const STRINGS = {
     retry: "Reintentar",
 
     // Location notices
-    locDetected: (mun: string, est: string) =>
-      `Ubicación detectada: ${mun}, ${est}`,
+    locDetected: (mun: string, est: string) => `En ${mun}, ${est}`,
     locOutsideMxKeep:
       "Ubicación fuera de México (> 50 km). Se mantiene el municipio actual.",
     locOutsideMxWelcome:
@@ -247,8 +246,7 @@ export const STRINGS = {
     retry: "Retry",
 
     // Location notices
-    locDetected: (mun: string, est: string) =>
-      `Location detected: ${mun}, ${est}`,
+    locDetected: (mun: string, est: string) => `In ${mun}, ${est}`,
     locOutsideMxKeep:
       "Location outside Mexico (> 50 km). Keeping current municipality.",
     locOutsideMxWelcome:

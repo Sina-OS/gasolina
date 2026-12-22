@@ -94,11 +94,11 @@ function esVistaMovil(): boolean {
 }
 
 type AvisoGps =
-  | { kind: "detected"; municipio: string; estado: string }
-  | { kind: "out_of_mexico" }
-  | { kind: "bbox_error" }
-  | { kind: "denied" }
-  | { kind: "unsupported" }
+  | { kind: "detected"; municipio: string; estado: string; ts: number }
+  | { kind: "out_of_mexico"; ts: number }
+  | { kind: "bbox_error"; ts: number }
+  | { kind: "denied"; ts: number }
+  | { kind: "unsupported"; ts: number }
   | null;
 
 export default function GasolinaPage() {
@@ -150,13 +150,14 @@ export default function GasolinaPage() {
 
   useEffect(() => {
     if (!avisoGps) return;
-    const timer = window.setTimeout(() => setAvisoGps(null), 5500);
+    const duracionMs = avisoGps.kind === "detected" ? 2660 : 4260;
+    const timer = window.setTimeout(() => setAvisoGps(null), duracionMs);
     return () => window.clearTimeout(timer);
   }, [avisoGps]);
 
   const detectarMunicipioPorGps = useCallback(() => {
     if (!navigator.geolocation) {
-      setAvisoGps({ kind: "unsupported" });
+      setAvisoGps({ kind: "unsupported", ts: Date.now() });
       return;
     }
     setDetectandoGps(true);
@@ -187,20 +188,21 @@ export default function GasolinaPage() {
               kind: "detected",
               municipio: encontrado.municipio,
               estado: encontrado.estado,
+              ts: Date.now(),
             });
           } else {
             // Outside Mexico (> 50 km from nearest municipality): keep current municipality untouched
-            setAvisoGps({ kind: "out_of_mexico" });
+            setAvisoGps({ kind: "out_of_mexico", ts: Date.now() });
           }
         } catch {
-          setAvisoGps({ kind: "bbox_error" });
+          setAvisoGps({ kind: "bbox_error", ts: Date.now() });
         } finally {
           setDetectandoGps(false);
         }
       },
       () => {
         setDetectandoGps(false);
-        setAvisoGps({ kind: "denied" });
+        setAvisoGps({ kind: "denied", ts: Date.now() });
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 },
     );
@@ -513,19 +515,29 @@ export default function GasolinaPage() {
         onMoverPuntoEnMapa={() => dispatch({ type: "TOGGLE_MODO_FIJAR" })}
       />
 
-      {textoAvisoGps && (
-        <p
-          role="status"
-          aria-live="polite"
-          className={[
-            "mb-2.5 rounded-xl border px-3.5 py-2 text-xs font-medium",
-            avisoGps?.kind === "detected"
-              ? "border-price-best/35 bg-price-best/10 text-price-best"
-              : "border-sand-200 bg-sand-100 text-ink-700",
-          ].join(" ")}
-        >
-          {textoAvisoGps}
-        </p>
+      {textoAvisoGps && avisoGps && (
+        <div className="pointer-events-none fixed inset-x-0 top-[7.25rem] z-40 flex justify-center px-4 sm:top-[6.75rem]">
+          <p
+            key={avisoGps.ts}
+            role="status"
+            aria-live="polite"
+            className={[
+              "glass inline-flex max-w-xs items-center gap-1.5 rounded-full border border-sand-300/80 px-3 py-1 text-[11px] font-medium text-ink-700 shadow-sm",
+              avisoGps.kind === "detected"
+                ? "gas-toast-subtle"
+                : "gas-toast-subtle--long",
+            ].join(" ")}
+          >
+            <span
+              className={[
+                "inline-block size-1.5 shrink-0 rounded-full",
+                avisoGps.kind === "detected" ? "bg-price-best" : "bg-price-mid",
+              ].join(" ")}
+              aria-hidden="true"
+            />
+            <span className="truncate">{textoAvisoGps}</span>
+          </p>
+        </div>
       )}
 
       {sinUbicacion ? (
