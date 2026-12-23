@@ -538,7 +538,7 @@ export default function GasolinaPage() {
         role="status"
         aria-live="polite"
         className={[
-          "glass-subtle inline-flex max-w-xs items-center rounded-full border border-sand-300/55 px-3.5 py-1 text-[11px] font-medium text-ink-900/90 shadow-xs",
+          "glass-subtle inline-flex max-w-[11.5rem] items-center rounded-full border border-sand-300/55 px-3 py-1.5 text-[11px] font-medium leading-4 text-ink-900/90 shadow-xs sm:max-w-xs sm:px-3.5",
           avisoGps.kind === "detected"
             ? "gas-toast-subtle"
             : "gas-toast-subtle--long",
@@ -670,7 +670,7 @@ export default function GasolinaPage() {
               <div className="relative lg:col-span-8 xl:col-span-9">
                 <Skeleton className="h-[calc(100dvh-7.5rem)] min-h-[460px] w-full" />
                 {nodoAvisoGps && (
-                  <div className="pointer-events-none absolute inset-x-3 top-[4.75rem] z-30 flex justify-center sm:top-13">
+                  <div className="pointer-events-none absolute inset-x-2.5 top-2.5 z-30 flex justify-center sm:inset-x-3 sm:top-3">
                     {nodoAvisoGps}
                   </div>
                 )}
@@ -762,9 +762,9 @@ export default function GasolinaPage() {
                       />
                     </div>
 
-                    {/* Subtle Translucent Location Micro-Pill anchored inside the map canvas */}
+                    {/* Subtle Translucent Location Micro-Pill aligned with MapToolbar row */}
                     {nodoAvisoGps && (
-                      <div className="pointer-events-none absolute inset-x-3 top-[4.75rem] z-[402] flex justify-center sm:top-13">
+                      <div className="pointer-events-none absolute inset-x-2.5 top-2.5 z-[402] flex justify-center sm:inset-x-3 sm:top-3">
                         {nodoAvisoGps}
                       </div>
                     )}
