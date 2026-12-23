@@ -54,13 +54,13 @@
 
   /* Semánticos de precio (marcadores de mapa + leyenda) — tonos del desierto
      calibrados para daltonismo (protanopia, deuteranopia y tritanopia):
-     verde salvia-azulado del dorso (barato, eje frío -b*), dorado ocre cálido
-     (promedio, luminancia alta +b*), terracota ladrillo profundo (caro).
-     Mantiene la estética cálida "Calypte costae" triplicando la separación ΔE en CVD. */
-  --color-price-low: #2b6b58;
+     salvia suave del dorso (barato), verde botánico vivo de la misma familia
+     (#1 más barata, mayor viveza y contraste), dorado ocre cálido (promedio),
+     terracota ladrillo profundo (caro). */
+  --color-price-low: #366857;
   --color-price-mid: #9c6b16;
   --color-price-high: #a63524;
-  --color-price-best: #0b7d63;
+  --color-price-best: #1b7347;
   --color-star-gold: #fbbf24;
 
   /* Tipografía — display humanista con carácter + cuerpo neutro cálido */
@@ -96,10 +96,10 @@ html.dark {
   --color-ink-500: #9c9384; /* apagado */
   --color-brand-50: #2b1636; /* fondos con tinte de marca */
   --color-brand-100: #3c2249;
-  --color-price-low: #5fb097; /* salvia-azulado accesible en oscuro (ΔE CVD > 35 vs caro) */
+  --color-price-low: #6bb39b; /* salvia suave accesible en oscuro (ΔE CVD > 35 vs caro) */
   --color-price-mid: #dfa645; /* dorado ocre luminoso */
   --color-price-high: #e07058; /* terracota cálido */
-  --color-price-best: #22c49e; /* esmeralda-jade vivo para #1 más barata */
+  --color-price-best: #3cc985; /* verde botánico vivo de la misma familia para #1 más barata */
   --color-star-gold: #fbbf24;
 }
 
@@ -198,6 +198,13 @@ html.dark {
     -webkit-backdrop-filter: saturate(150%) blur(12px);
   }
 
+  /* Vidrio más translúcido para micro-avisos flotantes sobre el mapa. */
+  .glass-subtle {
+    background-color: color-mix(in srgb, var(--color-sand-50) 58%, transparent);
+    backdrop-filter: saturate(165%) blur(14px);
+    -webkit-backdrop-filter: saturate(165%) blur(14px);
+  }
+
   .pb-safe {
     padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
   }
@@ -261,16 +268,16 @@ html.dark {
     z-index: 900;
   }
 
-  /* Identidad #1 Más barata (no seleccionada): Esmeralda-jade sin estrella */
+  /* Identidad #1 Más barata (no seleccionada): Verde botánico natural (misma familia salvia, mayor viveza) */
   .gas-pin-capsule--best {
-    background-color: #0b8066 !important;
+    background-color: #1e7a4d !important;
     color: #fbf8f2 !important;
-    border: 1.5px solid #fde68a;
-    box-shadow: 0 3px 10px rgba(11, 128, 102, 0.38);
+    border: 1.5px solid #e6dec8;
+    box-shadow: 0 3px 10px rgba(30, 122, 77, 0.34);
   }
 
   html.dark .gas-pin-capsule--best {
-    background-color: #0d9476 !important;
+    background-color: #1f8253 !important;
   }
 
   /* Estación activa / enfocada (mapa, comparativa o calculadora):
@@ -308,58 +315,6 @@ html.dark {
   .gas-pin-capsule--selected-inverted .gas-pin-stack {
     background: rgba(36, 31, 27, 0.14);
     color: inherit;
-  }
-
-  /* Animación elástica (spring) de despliegue spiderfy desde el centro del grupo */
-  @keyframes gas-spider-bloom {
-    0% {
-      opacity: 0.25;
-      transform: translate(
-          calc(-50% + var(--spider-dx, 0px)),
-          calc(-50% + var(--spider-dy, 0px))
-        )
-        scale(0.76);
-    }
-    100% {
-      opacity: 1;
-      transform: translate(-50%, -50%) scale(1);
-    }
-  }
-
-  @keyframes gas-spider-bloom-active {
-    0% {
-      opacity: 0.35;
-      transform: translate(
-          calc(-50% + var(--spider-dx, 0px)),
-          calc(-50% + var(--spider-dy, 0px))
-        )
-        scale(0.82);
-    }
-    100% {
-      opacity: 1;
-      transform: translate(-50%, -58%) scale(1.15);
-    }
-  }
-
-  .gas-pin-capsule--spider-enter {
-    animation: gas-spider-bloom 260ms cubic-bezier(0.22, 1, 0.36, 1) var(--spider-delay, 0ms) both;
-  }
-
-  .gas-pin-capsule--selected-inverted.gas-pin-capsule--spider-enter {
-    animation: gas-spider-bloom-active 260ms cubic-bezier(0.22, 1, 0.36, 1) var(--spider-delay, 0ms) both;
-  }
-
-  @keyframes gas-spider-leg-in {
-    from {
-      opacity: 0;
-    }
-    to {
-      opacity: 0.82;
-    }
-  }
-
-  .gas-spider-leg {
-    animation: gas-spider-leg-in 220ms ease-out both;
   }
 
   /* Micro-toast flotante sutil para avisos de ubicación (sin mover el layout) */

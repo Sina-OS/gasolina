@@ -65,7 +65,6 @@ export function FuelDropdown({
         aria-label={t.fuelSelectedAria(etiquetaFuel(fuel, lang, true))}
         className="inline-flex items-center gap-1.5 rounded-2xl border border-sand-300 bg-surface px-3 py-1.5 text-xs font-semibold text-ink-900 shadow-xs transition-colors hover:border-brand-600/50 hover:bg-sand-50 sm:px-3.5 sm:text-sm"
       >
-        <span className="inline-block size-2 rounded-full bg-brand-600" aria-hidden="true" />
         <span>{etiquetaCortaActual}</span>
         {minActual != null && (
           <span className="tabular hidden text-xs font-semibold text-price-best sm:inline">
