@@ -213,10 +213,15 @@ export function ComparisonPanel({
         >
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0 flex-1">
-              <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-price-best">
-                {items.length > 1 ? t.option1Cheapest : t.option1Selected}
-              </span>
-              <p className="mt-0.5 truncate text-sm font-semibold text-ink-900">
+              <div className="flex items-center gap-1.5">
+                <span className="tabular shrink-0 rounded-md bg-price-best/12 px-1.5 py-0.5 text-[11px] font-bold text-price-best">
+                  #1
+                </span>
+                <span className="text-[11px] font-bold uppercase tracking-wide text-price-best">
+                  {items.length > 1 ? t.rank1Cheapest : t.rank1Selected}
+                </span>
+              </div>
+              <p className="mt-1 truncate text-sm font-semibold text-ink-900">
                 {ganadoraNombre}
               </p>
               <p className="tabular truncate text-xs text-ink-500">

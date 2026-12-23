@@ -1,4 +1,10 @@
 import { IconClose } from "@/components/ui/icons";
+import {
+  DEFAULT_CALC_LITROS,
+  DEFAULT_CALC_PESOS,
+  MAX_CALC_LITROS,
+  MAX_CALC_PESOS,
+} from "@/features/gasolina/useGasolinaState";
 import { formatearPesos } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 
@@ -45,7 +51,9 @@ export function FuelCalculator({
   onClose,
 }: Props) {
   const { t } = useI18n();
-  const m = monto > 0 ? monto : tipo === "litros" ? 40 : 500;
+  const defaultMonto = tipo === "litros" ? DEFAULT_CALC_LITROS : DEFAULT_CALC_PESOS;
+  const maxMonto = tipo === "litros" ? MAX_CALC_LITROS : MAX_CALC_PESOS;
+  const m = monto > 0 ? Math.min(monto, maxMonto) : defaultMonto;
   const presets = tipo === "litros" ? PRESETS_LITROS : PRESETS_PESOS;
 
   const litrosFoco = tipo === "litros" ? m : m / focoPrecio;
@@ -131,7 +139,7 @@ export function FuelCalculator({
             <button
               key={p}
               type="button"
-              onClick={() => onMonto(p)}
+              onClick={() => onMonto(p === defaultMonto ? 0 : p)}
               className={[
                 "tabular flex-1 rounded-xl border py-1.5 text-xs font-semibold transition-colors",
                 activo
@@ -159,10 +167,39 @@ export function FuelCalculator({
             name="monto-carga"
             autoComplete="off"
             min={0}
-            value={monto || ""}
-            placeholder={tipo === "litros" ? "40…" : "500…"}
-            onInput={(e) => onMonto(parseFloat(e.currentTarget.value) || 0)}
-            className="tabular w-full bg-transparent text-right text-base font-semibold text-ink-900 focus:outline-none sm:text-sm"
+            max={maxMonto}
+            step="any"
+            value={monto > 0 ? String(monto) : ""}
+            placeholder={String(defaultMonto)}
+            onKeyDown={(e) => {
+              if (e.key === "-" || e.key === "+" || e.key === "e" || e.key === "E") {
+                e.preventDefault();
+              }
+            }}
+            onInput={(e) => {
+              const raw = e.currentTarget.value;
+              if (!raw) {
+                onMonto(0);
+                return;
+              }
+              const parsed = parseFloat(raw);
+              if (Number.isNaN(parsed) || parsed < 0) {
+                e.currentTarget.value = "";
+                onMonto(0);
+                return;
+              }
+              if (parsed > maxMonto) {
+                e.currentTarget.value = String(maxMonto);
+                onMonto(maxMonto);
+                return;
+              }
+              const redondeado = Math.round(parsed * 100) / 100;
+              if (parsed !== redondeado) {
+                e.currentTarget.value = String(redondeado);
+              }
+              onMonto(redondeado);
+            }}
+            className="tabular w-full bg-transparent text-right text-base font-semibold text-ink-900 placeholder:text-ink-500/55 focus:outline-none sm:text-sm"
           />
         </div>
       </label>
@@ -180,9 +217,7 @@ export function FuelCalculator({
       >
         <div className="flex items-center justify-between gap-2">
           <span className="text-[11px] font-bold uppercase tracking-wide text-brand-700 dark:text-brand-300">
-            {tieneSeleccionManual
-              ? t.selectedStation
-              : `${t.referencePrefix} · ${etiquetaBarata}`}
+            {tieneSeleccionManual ? t.selectedStation : etiquetaBarata}
           </span>
           <span className="tabular text-xs font-semibold text-ink-700">
             {formatearPesos(focoPrecio)}/L

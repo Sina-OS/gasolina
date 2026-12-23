@@ -41,6 +41,16 @@ export interface GasolinaState {
 }
 
 export const MAX_COMPARADAS = 4;
+export const DEFAULT_CALC_LITROS = 40;
+export const DEFAULT_CALC_PESOS = 500;
+export const MAX_CALC_LITROS = 1000;
+export const MAX_CALC_PESOS = 25000;
+
+export function acotarMontoCalc(tipo: "litros" | "pesos", raw: number): number {
+  if (!Number.isFinite(raw) || raw <= 0) return 0;
+  const max = tipo === "litros" ? MAX_CALC_LITROS : MAX_CALC_PESOS;
+  return Math.min(max, Math.round(raw * 100) / 100);
+}
 
 export const estadoInicial: GasolinaState = {
   fuel: "magna",
@@ -53,7 +63,7 @@ export const estadoInicial: GasolinaState = {
   panelCompararAbierto: false,
   punto: null,
   modoFijar: false,
-  calc: { tipo: "litros", monto: 40 },
+  calc: { tipo: "litros", monto: 0 },
 };
 
 export type Accion =
@@ -276,12 +286,12 @@ function reducer(state: GasolinaState, a: Accion): GasolinaState {
     case "SET_CALC_TIPO":
       return {
         ...state,
-        calc: { tipo: a.tipo, monto: a.tipo === "litros" ? 40 : 500 },
+        calc: { tipo: a.tipo, monto: 0 },
       };
     case "SET_CALC_MONTO":
       return {
         ...state,
-        calc: { ...state.calc, monto: a.monto },
+        calc: { ...state.calc, monto: acotarMontoCalc(state.calc.tipo, a.monto) },
       };
     case "CHANGE_MUNICIPIO": {
       const gpsActivo = state.punto && !state.punto.manual ? state.punto : null;

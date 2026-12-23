@@ -63,12 +63,12 @@ export function FuelDropdown({
         aria-haspopup="listbox"
         aria-expanded={abierto}
         aria-label={t.fuelSelectedAria(etiquetaFuel(fuel, lang, true))}
-        className="inline-flex items-center gap-1.5 rounded-2xl border border-sand-300 bg-surface px-3 py-1.5 text-xs font-semibold text-ink-900 shadow-xs transition-colors hover:border-brand-600/50 hover:bg-sand-50 sm:px-3.5 sm:text-sm"
+        className="inline-flex items-center gap-1.5 rounded-2xl border border-sand-300 bg-surface px-3 py-1.5 text-xs font-semibold text-ink-900 shadow-xs transition-colors hover:border-brand-600/50 hover:bg-sand-50 sm:gap-2 sm:px-3.5 sm:text-sm"
       >
         <span>{etiquetaCortaActual}</span>
         {minActual != null && (
           <span className="tabular hidden text-xs font-semibold text-price-best sm:inline">
-            · {formatearPesos(minActual)}
+            {formatearPesos(minActual)}
           </span>
         )}
         <IconChevronDown
