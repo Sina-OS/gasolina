@@ -715,7 +715,7 @@ export default function GasolinaPage() {
                  - Desktop: Protagonist Map (8-9 cols) + Fixed Right Calculator & Comparison Panel (4-3 cols) */
               <div className="grid gap-3.5 lg:grid-cols-12 lg:items-start">
                 {/* ZONE 1: PROTAGONIST MAP CANVAS (isolated at z-10 so modals at z-[1000] always stay on top) */}
-                <div className="min-w-0 lg:col-span-8 xl:col-span-9">
+                <div className="min-w-0 lg:sticky lg:top-15 lg:col-span-8 xl:col-span-9">
                   <div className="relative isolate z-10 h-[calc(100dvh-7.5rem)] min-h-[460px] w-full lg:h-[calc(100dvh-7.25rem)] lg:min-h-[560px]">
                     <LazyStationMap
                       municipioKey={`${estadoSel}:${munSel}`}
@@ -940,7 +940,7 @@ export default function GasolinaPage() {
 
                     {/* MOBILE ON-DEMAND TANK CALCULATOR BOTTOM SHEET */}
                     {sheetCalcMovil && calcData && (
-                      <div className="pb-safe absolute inset-x-2.5 bottom-2.5 z-[420] max-h-[82%] space-y-2 overflow-y-auto overscroll-contain rounded-2xl lg:hidden">
+                      <div className="no-scrollbar pb-safe absolute inset-x-2.5 bottom-2.5 z-[420] max-h-[82%] space-y-2 overflow-y-auto overscroll-contain rounded-2xl lg:hidden">
                         <FuelCalculator
                           tipo={st.calc.tipo}
                           monto={st.calc.monto}
@@ -1006,7 +1006,7 @@ export default function GasolinaPage() {
 
                 {/* ZONE 2 (DESKTOP RIGHT PANEL — ABOVE THE FOLD):
                     Auto-open ComparisonPanel (or single Lista comparativa trigger) + FuelCalculator + PriceSpectrum */}
-                <div className="hidden min-w-0 space-y-3 lg:sticky lg:top-15 lg:col-span-4 lg:block lg:max-h-[calc(100dvh-7.25rem)] lg:overflow-y-auto xl:col-span-3">
+                <div className="hidden min-w-0 space-y-3 lg:col-span-4 lg:block xl:col-span-3">
                   {mostrarPanelComparar ? (
                     <ComparisonPanel
                       items={comparadasConPrecio}
