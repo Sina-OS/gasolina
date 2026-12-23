@@ -6,7 +6,6 @@ interface Props {
   min: number;
   prom: number;
   max: number;
-  count: number;
   precioSeleccionado?: number | null;
   categoriaSeleccionada?: Categoria | null;
   compacto?: boolean;
@@ -27,7 +26,6 @@ export function PriceSpectrum({
   min,
   prom,
   max,
-  count,
   precioSeleccionado,
   categoriaSeleccionada,
   compacto = false,
@@ -57,7 +55,7 @@ export function PriceSpectrum({
 
         <div className="text-center">
           <span className="block text-[11px] font-semibold uppercase tracking-wide text-ink-500">
-            {t.specAvg(count)}
+            {t.specAvg}
           </span>
           <span className="tabular text-sm font-semibold text-ink-900 sm:text-base">
             {formatearPesos(prom)}

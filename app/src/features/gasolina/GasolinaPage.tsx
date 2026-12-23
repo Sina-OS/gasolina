@@ -387,6 +387,28 @@ export default function GasolinaPage() {
       ? categorizar(seleccionada[st.fuel] as number, preciosFuel)
       : null;
 
+  // Homogenized active station for PriceSpectrum: syncs across Map clicks, ComparisonPanel, and FuelCalculator previews
+  const numeroActivoEspectro =
+    st.previewMapa?.numero ??
+    st.seleccionadoNumero ??
+    (!st.etiquetasColapsadas ? (refMasBarata?.estacion.numero ?? null) : null);
+
+  const estacionEspectro = useMemo(
+    () =>
+      numeroActivoEspectro
+        ? (estacionesConPrecio.find((e) => e.numero === numeroActivoEspectro) ?? null)
+        : null,
+    [numeroActivoEspectro, estacionesConPrecio],
+  );
+
+  const precioEspectro =
+    estacionEspectro && estacionEspectro[st.fuel] != null
+      ? (estacionEspectro[st.fuel] as number)
+      : null;
+
+  const categoriaEspectro: Categoria | null =
+    precioEspectro != null ? categorizar(precioEspectro, preciosFuel) : null;
+
   const distanciaSeleccion =
     st.punto && seleccionada?.latitud != null && seleccionada?.longitud != null
       ? distKm(st.punto.lat, st.punto.lng, seleccionada.latitud, seleccionada.longitud)
@@ -499,6 +521,23 @@ export default function GasolinaPage() {
     }
   }, [avisoGps, sinUbicacion, t]);
 
+  const nodoAvisoGps =
+    textoAvisoGps && avisoGps ? (
+      <p
+        key={avisoGps.ts}
+        role="status"
+        aria-live="polite"
+        className={[
+          "glass-subtle inline-flex max-w-xs items-center rounded-full border border-sand-300/55 px-3.5 py-1 text-[11px] font-medium text-ink-900/90 shadow-xs",
+          avisoGps.kind === "detected"
+            ? "gas-toast-subtle"
+            : "gas-toast-subtle--long",
+        ].join(" ")}
+      >
+        <span className="truncate">{textoAvisoGps}</span>
+      </p>
+    ) : null;
+
   return (
     <div className="mx-auto w-full max-w-[1520px] px-3 py-2.5 sm:px-5 sm:py-3">
       <LocationPickerModal
@@ -513,24 +552,6 @@ export default function GasolinaPage() {
         onDetectarGps={detectarMunicipioPorGps}
         onMoverPuntoEnMapa={() => dispatch({ type: "TOGGLE_MODO_FIJAR" })}
       />
-
-      {textoAvisoGps && avisoGps && (
-        <div className="pointer-events-none fixed inset-x-0 top-[7.25rem] z-40 flex justify-center px-4 sm:top-[6.75rem]">
-          <p
-            key={avisoGps.ts}
-            role="status"
-            aria-live="polite"
-            className={[
-              "glass-subtle inline-flex max-w-xs items-center rounded-full border border-sand-300/55 px-3.5 py-1 text-[11px] font-medium text-ink-900/90 shadow-xs",
-              avisoGps.kind === "detected"
-                ? "gas-toast-subtle"
-                : "gas-toast-subtle--long",
-            ].join(" ")}
-          >
-            <span className="truncate">{textoAvisoGps}</span>
-          </p>
-        </div>
-      )}
 
       {sinUbicacion ? (
         <div className="mx-auto max-w-2xl py-8 sm:py-16">
@@ -566,6 +587,10 @@ export default function GasolinaPage() {
                 {cargandoCatalogo ? t.loadingCatalog : t.searchLocation}
               </button>
             </div>
+
+            {nodoAvisoGps && (
+              <div className="mt-4 flex justify-center">{nodoAvisoGps}</div>
+            )}
 
             {recientes.length > 0 && (
               <div className="mt-6 border-t border-sand-200 pt-5">
@@ -632,8 +657,13 @@ export default function GasolinaPage() {
 
           {query.isLoading ? (
             <div className="grid gap-3.5 lg:grid-cols-12">
-              <div className="lg:col-span-8 xl:col-span-9">
+              <div className="relative lg:col-span-8 xl:col-span-9">
                 <Skeleton className="h-[calc(100dvh-7.5rem)] min-h-[460px] w-full" />
+                {nodoAvisoGps && (
+                  <div className="pointer-events-none absolute inset-x-3 top-[4.75rem] z-30 flex justify-center sm:top-13">
+                    {nodoAvisoGps}
+                  </div>
+                )}
               </div>
               <div className="hidden space-y-3 lg:col-span-4 lg:block xl:col-span-3">
                 <Skeleton className="h-80 w-full" />
@@ -721,6 +751,13 @@ export default function GasolinaPage() {
                         }
                       />
                     </div>
+
+                    {/* Subtle Translucent Location Micro-Pill anchored inside the map canvas */}
+                    {nodoAvisoGps && (
+                      <div className="pointer-events-none absolute inset-x-3 top-[4.75rem] z-[402] flex justify-center sm:top-13">
+                        {nodoAvisoGps}
+                      </div>
+                    )}
 
                     {/* CHAINED COMPARISON FLOATING PROMPT (1/4 -> 2/4, or + Agregar otra for 3/4..4/4) */}
                     {st.comparandoEncadenado && !sheetCalcMovil && (
@@ -940,11 +977,8 @@ export default function GasolinaPage() {
                                   min={kpis.min}
                                   prom={kpis.prom}
                                   max={kpis.max}
-                                  count={kpis.count}
-                                  precioSeleccionado={
-                                    seleccionada ? (seleccionada[st.fuel] as number) : null
-                                  }
-                                  categoriaSeleccionada={seleccionadaCat}
+                                  precioSeleccionado={precioEspectro}
+                                  categoriaSeleccionada={categoriaEspectro}
                                   compacto
                                 />
                               </div>
@@ -1063,11 +1097,8 @@ export default function GasolinaPage() {
                             min={kpis.min}
                             prom={kpis.prom}
                             max={kpis.max}
-                            count={kpis.count}
-                            precioSeleccionado={
-                              seleccionada ? (seleccionada[st.fuel] as number) : null
-                            }
-                            categoriaSeleccionada={seleccionadaCat}
+                            precioSeleccionado={precioEspectro}
+                            categoriaSeleccionada={categoriaEspectro}
                             compacto
                           />
                         </div>

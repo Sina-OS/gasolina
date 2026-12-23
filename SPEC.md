@@ -169,17 +169,18 @@ To guarantee a zero-friction, clutter-free experience across narrow mobile scree
 #### D. Price-Ranked Numbering (`#1`–`#4`), All-Ages Copy & Unavailable-Fuel Honesty
 
 - **Price-Based Ranking:** Compared stations with an active price for the chosen fuel are always sorted and numbered **`#1` (cheapest) through `#4` (most expensive)** by price per liter (tie-breaking by shorter distance), both inside `ComparisonPanel` and on `#1`–`#4` map pin badges — never by click order.  
-- **Direct, All-Ages Copy:**  
-  - `#1`: Labeled **`★ Opción #1 · La más barata`** with total tank cost and price/L.  
-  - `#2`, `#3`, `#4`: State clearly how much *more* expensive each option is relative to `#1`: **`Es $X.XX más cara que la #1`** (for the active tank size, paired with `+$Y.YY/L`, or `Rinde X.X L menos que la #1` in peso mode).  
+- **Direct, All-Ages Copy (No `"Opción"` or Dot Clutter):**  
+  - `#1`: Clean `#1` chip + spaced label **`La más barata`** (`Cheapest` in EN) with total tank cost and price/L — zero `"OPCIÓN"` prefix and zero `·` dot separator.  
+  - `#2`, `#3`, `#4`: State clearly how much *more* expensive each option is relative to `#1`: **`Es $X.XX más cara que la #1 (+$Y.YY/L)`** (or `Rinde X.X L menos que la #1 (+$Y.YY/L)` in peso mode).  
 - **Unavailable-Fuel Honesty on Fuel Switch:** When the user switches the fuel dropdown (e.g. `Magna` → `Premium` or `Diésel`), stations already in `comparadas` that do not sell that fuel **must NOT silently vanish**; render them muted at the bottom of `ComparisonPanel` (unnumbered) labeled **`No vende Premium`** / **`No vende Diésel`**.
 
-#### E. Bi-Directional Non-Destructive Focus in `FuelCalculator` & `PriceSpectrum` Cleanup
+#### E. Bi-Directional Non-Destructive Focus in `FuelCalculator`, Input Ergonomics & `PriceSpectrum` Sync
 
-- **Bi-Directional Map Jump Without Losing Selection:**  
-  - Both the top **`Estación seleccionada`** box and the bottom **`★ La más barata`** box in `FuelCalculator.tsx` are clickable controls that pan/focus the map onto their respective station.  
-  - Tapping **`★ La más barata`** inside the calculator pans/focuses the map to preview the cheapest station **without overwriting** the user's `Estación seleccionada` in the top box, allowing effortless back-and-forth map comparison by tapping either box.  
-- **`PriceSpectrum` Declutter:** Remove the `"Hasta $X vs. máx. (40 L)"` text completely from `PriceSpectrum.tsx`, keeping only Mínimo, Promedio, Máximo, station count, and the clean visual bar inside the collapsible summary.
+- **Bi-Directional Map & Spectrum Sync Without Losing Selection:**  
+  - Both the top **`Estación seleccionada`** box (labeled directly with `La más barata en X km` / `La más barata del municipio` when no manual station is chosen, without `"Referencia"`) and the bottom **`La más barata`** box in `FuelCalculator.tsx` are clickable controls that pan/focus the map onto their respective station and synchronously move the live indicator in `PriceSpectrum.tsx` — matching `ComparisonPanel` and map click behavior.  
+  - Tapping **`La más barata`** inside the calculator pans/focuses the map and spectrum to preview the cheapest station **without overwriting** the user's `Estación seleccionada` in the top box, and omits decorative checkmarks (`✓`) from lowest-price status messages.
+- **Gray Default Placeholder & Hard Input Cap (`useGasolinaState.ts`, `FuelCalculator.tsx`):** Default fill-up (`40` L / `$500` MXN) renders as a muted gray placeholder (`monto: 0`) so users can type a custom value immediately without backspacing first, while enforcing a hard input & state lock (`MAX_CALC_LITROS = 1000` L, `MAX_CALC_PESOS = 25000` MXN, blocking `-`, `+`, `e`/`E`) so unrealistic values cannot be typed.
+- **`PriceSpectrum` Declutter:** Keep strictly `Mínimo`, `Promedio`, `Máximo` (omitting redundant station count & `·` inside the expanded view since the header already displays it), live active selection marker, and the clean visual bar.
 
 #### F. Visual Identity, Inverted Active-Pin Focus & Colorblindness (CVD) Accessibility
 
@@ -209,7 +210,7 @@ To guarantee a zero-friction, clutter-free experience across narrow mobile scree
 
 - **Zero-Dependency Rectangular AABB Collision (`StationMap.tsx`):** Below zoom `16`, match actual price-pill screen dimensions (`62×25 px` via `map.latLngToLayerPoint()`) instead of circular point distance so side-by-side overlapping pills group consistently while keeping actively selected and compared pins individually visible on top.  
 - **Clean Aggregate Cluster Pill (Occluded Children Hidden):** While collapsed (`zoom < 16`), hide occluded child capsules completely and render strictly one clean aggregate pill at the group's centroid showing the lowest price + `+N` counter chip with layered card elevation.  
-- **Always-Smooth Comfortable Zoom (No Spiderfy Lines, Never Millimetric Zoom):** Tapping any collapsed `+N` cluster pill always animates a smooth `flyTo` to the exact zoom needed for comfortable visual clearance (`1.85×` pill box), bounded by viewport fit and hard-capped at `zoom 16.25` (street/block context, never millimetric building zoom). At `zoom >= 16`, `+N` clustering dissolves completely and any opposite-corner co-located capsules receive a subtle lineless micro-nudge (`despejarSolapeCapsulas`) so every price stays legible without connector lines; selecting a station never zooms back out.
+- **Always-Smooth GPU Zoom (No Spiderfy Lines, Never Millimetric Zoom):** Tapping any collapsed `+N` cluster pill closes open tooltips and animates a hardware-accelerated CSS3 `setView` (`zoomAnimationThreshold: 8`, incremental marker reuse via `markersByNumRef` eliminating DOM teardown hitches) to the exact zoom needed for comfortable visual clearance (`1.85×` pill box), bounded by viewport fit and hard-capped at `zoom 16.25` (street/block context, never millimetric building zoom). At `zoom >= 16`, `+N` clustering dissolves completely and any opposite-corner co-located capsules receive a subtle lineless micro-nudge (`despejarSolapeCapsulas`) so every price stays legible without connector lines; selecting a station never zooms back out.
 
 #### J. Zero-Friction 1-Tap GPS Municipality & State Auto-Inference
 

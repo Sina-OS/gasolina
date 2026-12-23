@@ -381,6 +381,22 @@ export default function StationMap({
   const tileRef = useRef<L.TileLayer | null>(null);
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
   const pinLayerRef = useRef<L.LayerGroup | null>(null);
+  const markersByNumRef = useRef<
+    Map<
+      string,
+      {
+        marker: L.Marker;
+        iconKey: string;
+        lat: number;
+        lng: number;
+        z: number;
+        opacity: number;
+        tip: string;
+        tipOffsetY: number;
+      }
+    >
+  >(new Map());
+  const clickActionsRef = useRef<Map<string, (map: L.Map) => void>>(new Map());
   const prevMunicipioKeyRef = useRef<string>("");
   const lastFitTsRef = useRef<number>(0);
   const [zoomActual, setZoomActual] = useState(12);
@@ -414,6 +430,8 @@ export default function StationMap({
       zoomControl: false,
       zoomSnap: 0.25,
       zoomDelta: 0.5,
+      wheelPxPerZoomLevel: 90,
+      zoomAnimationThreshold: 8,
     });
 
     L.control.zoom({ position: "bottomright" }).addTo(map);
@@ -445,7 +463,7 @@ export default function StationMap({
       }
     });
 
-    const fixSize = () => map.invalidateSize();
+    const fixSize = () => map.invalidateSize({ pan: false });
     requestAnimationFrame(fixSize);
     const ro = new ResizeObserver(fixSize);
     ro.observe(el);
@@ -457,6 +475,8 @@ export default function StationMap({
 
     return () => {
       ro.disconnect();
+      markersByNumRef.current.clear();
+      clickActionsRef.current.clear();
       map.remove();
       mapRef.current = null;
       tileRef.current = null;
@@ -505,12 +525,11 @@ export default function StationMap({
     setZoomActual(map.getZoom());
   }, [municipioKey, estaciones, bottomPadding, punto, radioKm]);
 
-  // 5. Render station markers + AABB rectangular pill clustering (zoom < 16) & lineless micro-decollision (zoom >= 16)
+  // 5. Render station markers incrementally (reusing DOM nodes for silky GPU zoom) + AABB pill clustering
   useEffect(() => {
     const map = mapRef.current;
     const layer = markersLayerRef.current;
     if (!map || !layer) return;
-    layer.clearLayers();
 
     const paleta = HEX_CATEGORIA[tema];
     const bestHex = tema === "dark" ? "#1f8253" : "#1e7a4d";
@@ -549,6 +568,10 @@ export default function StationMap({
         ? despejarSolapeCapsulas(map, candidatasCapsula)
         : new Map<string, L.LatLng>();
 
+    const visibles = new Set<string>();
+    const existingMap = markersByNumRef.current;
+    const actionsMap = clickActionsRef.current;
+
     for (const e of estaciones) {
       const activoInvertido = focoActivoNumero === e.numero;
       const compRank = rankComparadaPorNumero[e.numero];
@@ -563,6 +586,8 @@ export default function StationMap({
       if (enColision && cluster.id !== e.numero) {
         continue;
       }
+
+      visibles.add(e.numero);
 
       const esClusterColapsado = enColision && cluster.id === e.numero;
       const stackExtra = esClusterColapsado ? cluster.members.length - 1 : 0;
@@ -581,21 +606,8 @@ export default function StationMap({
           ? INVERTED_BEST
           : INVERTED_BY_CAT[e.categoria];
 
-      // Star-free prefix: strictly #rank when station is in active comparison
-      const prefijoHtml = esComp ? `<span aria-hidden="true">#${compRank} </span>` : "";
-
-      const icon = usarCapsula
-        ? iconoCapsula(
-            e.precio,
-            bgColor,
-            activoInvertido,
-            invertedStyle,
-            esComp,
-            prefijoHtml,
-            !!e.esMasBarataRef && !esComp,
-            stackExtra,
-          )
-        : iconoPunto(bgColor, activoInvertido, invertedStyle, esComp, tema);
+      const esMejorPrecioNoComp = !!e.esMasBarataRef && !esComp;
+      const iconKey = `${usarCapsula ? "C" : "D"}|${e.precio.toFixed(2)}|${bgColor}|${activoInvertido ? "I" : "N"}|${invertedStyle.fg}|${esComp ? compRank : 0}|${esMejorPrecioNoComp ? 1 : 0}|${stackExtra}|${tema}`;
 
       const esTopDestacada =
         punto != null
@@ -612,43 +624,36 @@ export default function StationMap({
               ? 400
               : 0;
       const zOffset = esClusterColapsado ? baseZ + 90 : baseZ;
+      const opacity = fueraDeRadio && !esClusterColapsado ? 0.5 : 1;
 
       const nudgedPos = posDespejadaPorNumero.get(e.numero);
-      const markerPos: [number, number] = esClusterColapsado
-        ? [cluster.cLat, cluster.cLng]
+      const markerLat = esClusterColapsado
+        ? cluster.cLat
         : nudgedPos
-          ? [nudgedPos.lat, nudgedPos.lng]
-          : [e.lat, e.lng];
+          ? nudgedPos.lat
+          : e.lat;
+      const markerLng = esClusterColapsado
+        ? cluster.cLng
+        : nudgedPos
+          ? nudgedPos.lng
+          : e.lng;
 
-      const marker = L.marker(markerPos, {
-        icon,
-        opacity: fueraDeRadio && !esClusterColapsado ? 0.5 : 1,
-        interactive: true,
-        zIndexOffset: zOffset,
-      });
-
-      if (esClusterColapsado) {
-        marker.bindTooltip(
-          escapeHtml(t.clusterTooltip(cluster.members.length, formatearPesos(e.precio))),
-          { direction: "top", offset: [0, -14] },
-        );
-      } else {
-        const nombreLimpio = formatearNombreEstacion(e.nombre, e.numero);
-        marker.bindTooltip(
-          `<strong>${escapeHtml(nombreLimpio)}</strong><br/>${escapeHtml(
+      const tipOffsetY = esClusterColapsado || usarCapsula ? -14 : -8;
+      const tipHtml = esClusterColapsado
+        ? escapeHtml(t.clusterTooltip(cluster.members.length, formatearPesos(e.precio)))
+        : `<strong>${escapeHtml(formatearNombreEstacion(e.nombre, e.numero))}</strong><br/>${escapeHtml(
             formatearPesos(e.precio),
-          )} · ${e.esMasBarataRef ? t.mapCheapestTag : etiquetaCategoria(e.categoria, lang)}`,
-          { direction: "top", offset: [0, usarCapsula ? -14 : -8] },
-        );
-      }
+          )} · ${e.esMasBarataRef ? t.mapCheapestTag : etiquetaCategoria(e.categoria, lang)}`;
 
-      marker.on("click", (ev) => {
-        L.DomEvent.stopPropagation(ev);
+      const clusterSnapshot = esClusterColapsado && cluster ? cluster : null;
+      actionsMap.set(e.numero, (mapInst) => {
         const cb = callbacksRef.current;
-
-        if (esClusterColapsado && cluster) {
-          const z0 = map.getZoom();
-          const pts = cluster.members.map((m) => map.latLngToLayerPoint([m.lat, m.lng]));
+        if (clusterSnapshot) {
+          layer.eachLayer((l) => l.closeTooltip());
+          const z0 = mapInst.getZoom();
+          const pts = clusterSnapshot.members.map((m) =>
+            mapInst.latLngToLayerPoint([m.lat, m.lng]),
+          );
           let minNorm = Infinity;
           for (let i = 0; i < pts.length; i++) {
             for (let j = i + 1; j < pts.length; j++) {
@@ -662,9 +667,9 @@ export default function StationMap({
           const sepZoom = z0 + Math.log2(1.85 / Math.max(minNorm, 0.02));
           const snappedSepZoom = Math.ceil(sepZoom * 4) / 4;
           const clusterBounds = L.latLngBounds(
-            cluster.members.map((m) => [m.lat, m.lng] as [number, number]),
+            clusterSnapshot.members.map((m) => [m.lat, m.lng] as [number, number]),
           );
-          const fitZoom = map.getBoundsZoom(
+          const fitZoom = mapInst.getBoundsZoom(
             clusterBounds,
             false,
             L.point(88, Math.max(100, cb.bottomPadding + 56)),
@@ -674,22 +679,110 @@ export default function StationMap({
             CLUSTER_FLY_MAX_ZOOM,
             Math.max(minStep, Math.min(snappedSepZoom, fitZoom)),
           );
-          let destino: L.LatLngExpression = [cluster.cLat, cluster.cLng];
+          let destino: L.LatLngExpression = [clusterSnapshot.cLat, clusterSnapshot.cLng];
           if (cb.bottomPadding > 60) {
-            const targetPt = map.project([cluster.cLat, cluster.cLng], nextZoom);
-            destino = map.unproject(
+            const targetPt = mapInst.project(
+              [clusterSnapshot.cLat, clusterSnapshot.cLng],
+              nextZoom,
+            );
+            destino = mapInst.unproject(
               L.point(targetPt.x, targetPt.y + cb.bottomPadding * 0.28),
               nextZoom,
             );
           }
-          map.flyTo(destino, nextZoom, { animate: true, duration: 0.42 });
+          // Native GPU CSS3 zoom transition (never CPU-bound flyTo frame loop)
+          mapInst.setView(destino, nextZoom, { animate: true });
           return;
         }
-
         cb.onSelect(e.numero);
       });
 
-      marker.addTo(layer);
+      const buildIcon = () => {
+        const prefijoHtml = esComp ? `<span aria-hidden="true">#${compRank} </span>` : "";
+        return usarCapsula
+          ? iconoCapsula(
+              e.precio,
+              bgColor,
+              activoInvertido,
+              invertedStyle,
+              esComp,
+              prefijoHtml,
+              esMejorPrecioNoComp,
+              stackExtra,
+            )
+          : iconoPunto(bgColor, activoInvertido, invertedStyle, esComp, tema);
+      };
+
+      const existing = existingMap.get(e.numero);
+      if (existing) {
+        if (existing.lat !== markerLat || existing.lng !== markerLng) {
+          existing.marker.setLatLng([markerLat, markerLng]);
+          existing.lat = markerLat;
+          existing.lng = markerLng;
+        }
+        if (existing.iconKey !== iconKey) {
+          existing.marker.setIcon(buildIcon());
+          existing.iconKey = iconKey;
+        }
+        if (existing.z !== zOffset) {
+          existing.marker.setZIndexOffset(zOffset);
+          existing.z = zOffset;
+        }
+        if (existing.opacity !== opacity) {
+          existing.marker.setOpacity(opacity);
+          existing.opacity = opacity;
+        }
+        if (existing.tipOffsetY !== tipOffsetY) {
+          existing.marker.unbindTooltip();
+          existing.marker.bindTooltip(tipHtml, {
+            direction: "top",
+            offset: [0, tipOffsetY],
+          });
+          existing.tip = tipHtml;
+          existing.tipOffsetY = tipOffsetY;
+        } else if (existing.tip !== tipHtml) {
+          existing.marker.setTooltipContent(tipHtml);
+          existing.tip = tipHtml;
+        }
+      } else {
+        const marker = L.marker([markerLat, markerLng], {
+          icon: buildIcon(),
+          opacity,
+          interactive: true,
+          zIndexOffset: zOffset,
+        });
+        marker.bindTooltip(tipHtml, {
+          direction: "top",
+          offset: [0, tipOffsetY],
+        });
+        const num = e.numero;
+        marker.on("click", (ev) => {
+          L.DomEvent.stopPropagation(ev);
+          const mapInst = mapRef.current;
+          const fn = clickActionsRef.current.get(num);
+          if (mapInst && fn) fn(mapInst);
+        });
+        marker.addTo(layer);
+        existingMap.set(e.numero, {
+          marker,
+          iconKey,
+          lat: markerLat,
+          lng: markerLng,
+          z: zOffset,
+          opacity,
+          tip: tipHtml,
+          tipOffsetY,
+        });
+      }
+    }
+
+    // Remove markers that became hidden inside a cluster or belonged to the previous municipality
+    for (const [num, entry] of existingMap.entries()) {
+      if (!visibles.has(num)) {
+        layer.removeLayer(entry.marker);
+        existingMap.delete(num);
+        actionsMap.delete(num);
+      }
     }
   }, [
     estaciones,

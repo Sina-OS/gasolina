@@ -138,8 +138,8 @@ export const STRINGS = {
     collapseCompareAria: "Contraer comparativa",
     expandCompareAria: "Expandir comparativa",
     minimizeCompareAria: "Minimizar panel de comparativa",
-    option1Cheapest: "Opción #1 · La más barata",
-    option1Selected: "Opción #1 elegida",
+    rank1Cheapest: "La más barata",
+    rank1Selected: "Elegida",
     inLiters: (m: number) => `en ${m} L`,
     yieldLabel: "rendimiento",
     outsideShort: "(fuera)",
@@ -148,9 +148,9 @@ export const STRINGS = {
       `Ninguna de las estaciones elegidas vende ${fuel}.`,
     samePriceAs1: "Mismo precio que la #1",
     moreExpensiveThan1: (extra: string, diffL: string) =>
-      `Es ${extra} más cara que la #1 · +${diffL}/L`,
+      `Es ${extra} más cara que la #1 (+${diffL}/L)`,
     lessLitersThan1: (lessL: string, diffL: string) =>
-      `Rinde ${lessL} L menos que la #1 · +${diffL}/L`,
+      `Rinde ${lessL} L menos que la #1 (+${diffL}/L)`,
     doesNotSell: (fuel: string) => `No vende ${fuel}`,
     pickSecondPrompt: "+ Toca aquí para elegir una 2.ª estación en el mapa",
     expandMoreStations: (n: number) =>
@@ -165,25 +165,24 @@ export const STRINGS = {
     litersSr: "Cantidad en litros",
     pesosSr: "Monto en pesos",
     selectedStation: "Estación seleccionada",
-    referencePrefix: "Referencia",
     cheapestInRadius: (km: number) => `La más barata en ${km} km`,
     cheapestInMunicipality: "La más barata del municipio",
-    calcBestAlready: "✓ Estás viendo la opción más económica",
+    calcBestAlready: "Estás viendo la opción más económica",
     calcSaveMxn: (diff: string, pct: string) =>
       `Ahorras ${diff} (${pct}%) cargando en la más barata`,
     calcMonthly: (m: string) => `${m}/mes cargando 4 veces`,
     calcLessThanRef: (diff: string) =>
-      `${diff} menos que la referencia de tu radio`,
+      `${diff} menos que la más barata en tu radio`,
     calcMoreLitersBest: (l: string) =>
       `Te rinde +${l} L más en la más barata`,
     calcMoreLitersRef: (l: string) =>
-      `Te rinde +${l} L más que la referencia de tu radio`,
+      `Te rinde +${l} L más que la más barata en tu radio`,
 
     // Price spectrum
     municipalRange: (min: string, max: string, count: number) =>
       `Rango municipal: ${min} – ${max} (${count} est.)`,
     specMin: "Mínimo",
-    specAvg: (count: number) => `Promedio · ${count} est.`,
+    specAvg: "Promedio",
     specMax: "Máximo",
     specAvgTitle: (v: string) => `Promedio: ${v}`,
     specSelection: "Selección:",
@@ -308,8 +307,8 @@ export const STRINGS = {
     collapseCompareAria: "Collapse comparison",
     expandCompareAria: "Expand comparison",
     minimizeCompareAria: "Minimize comparison panel",
-    option1Cheapest: "Option #1 · Cheapest",
-    option1Selected: "Option #1 selected",
+    rank1Cheapest: "Cheapest",
+    rank1Selected: "Selected",
     inLiters: (m: number) => `for ${m} L`,
     yieldLabel: "yield",
     outsideShort: "(outside)",
@@ -318,9 +317,9 @@ export const STRINGS = {
       `None of the selected stations sell ${fuel}.`,
     samePriceAs1: "Same price as #1",
     moreExpensiveThan1: (extra: string, diffL: string) =>
-      `${extra} more than #1 · +${diffL}/L`,
+      `${extra} more than #1 (+${diffL}/L)`,
     lessLitersThan1: (lessL: string, diffL: string) =>
-      `${lessL} L less than #1 · +${diffL}/L`,
+      `${lessL} L less than #1 (+${diffL}/L)`,
     doesNotSell: (fuel: string) => `Does not sell ${fuel}`,
     pickSecondPrompt: "+ Tap here to pick a 2nd station on the map",
     expandMoreStations: (n: number) =>
@@ -335,25 +334,24 @@ export const STRINGS = {
     litersSr: "Fuel volume in liters",
     pesosSr: "Budget in Mexican pesos",
     selectedStation: "Selected station",
-    referencePrefix: "Reference",
     cheapestInRadius: (km: number) => `Cheapest within ${km} km`,
     cheapestInMunicipality: "Cheapest in municipality",
-    calcBestAlready: "✓ Viewing the lowest-price option",
+    calcBestAlready: "Viewing the lowest-price option",
     calcSaveMxn: (diff: string, pct: string) =>
       `Save ${diff} (${pct}%) at the cheapest station`,
     calcMonthly: (m: string) => `${m}/mo filling up 4 times`,
     calcLessThanRef: (diff: string) =>
-      `${diff} less than your radius benchmark`,
+      `${diff} less than the cheapest in your radius`,
     calcMoreLitersBest: (l: string) =>
       `+${l} L more fuel at the cheapest station`,
     calcMoreLitersRef: (l: string) =>
-      `+${l} L more than your radius benchmark`,
+      `+${l} L more than the cheapest in your radius`,
 
     // Price spectrum
     municipalRange: (min: string, max: string, count: number) =>
       `Municipal range: ${min} – ${max} (${count} st.)`,
     specMin: "Lowest",
-    specAvg: (count: number) => `Average · ${count} st.`,
+    specAvg: "Average",
     specMax: "Highest",
     specAvgTitle: (v: string) => `Average: ${v}`,
     specSelection: "Selected:",
