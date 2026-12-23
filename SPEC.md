@@ -176,11 +176,14 @@ To guarantee a zero-friction, clutter-free experience across narrow mobile scree
 
 #### E. Bi-Directional Non-Destructive Focus in `FuelCalculator`, Input Ergonomics & `PriceSpectrum` Sync
 
-- **Bi-Directional Map & Spectrum Sync Without Losing Selection:**  
-  - Both the top **`Estación seleccionada`** box (labeled directly with `La más barata en X km` / `La más barata del municipio` when no manual station is chosen, without `"Referencia"`) and the bottom **`La más barata`** box in `FuelCalculator.tsx` are clickable controls that pan/focus the map onto their respective station and synchronously move the live indicator in `PriceSpectrum.tsx` — matching `ComparisonPanel` and map click behavior.  
-  - Tapping **`La más barata`** inside the calculator pans/focuses the map and spectrum to preview the cheapest station **without overwriting** the user's `Estación seleccionada` in the top box, and omits decorative checkmarks (`✓`) from lowest-price status messages.
-- **Gray Default Placeholder & Hard Input Cap (`useGasolinaState.ts`, `FuelCalculator.tsx`):** Default fill-up (`40` L / `$500` MXN) renders as a muted gray placeholder (`monto: 0`) so users can type a custom value immediately without backspacing first, while enforcing a hard input & state lock (`MAX_CALC_LITROS = 1000` L, `MAX_CALC_PESOS = 25000` MXN, blocking `-`, `+`, `e`/`E`) so unrealistic values cannot be typed.
-- **`PriceSpectrum` Declutter:** Keep strictly `Mínimo`, `Promedio`, `Máximo` (omitting redundant station count & `·` inside the expanded view since the header already displays it), live active selection marker, and the clean visual bar.
+- **Single-Card vs. Dual-Card Comparison (`FuelCalculator.tsx`):**  
+  - When the active station IS the cheapest benchmark (`focoNumero === barataNumero`), render strictly **one card** titled **`Es la más barata a menos de {radio} km`** (or **`Es la más barata del municipio`** when no radius is active) with zero duplicate bottom card and zero `"Estás viendo la opción más económica"` banner.  
+  - When a different station is selected, place the comparative difference badge **inside the top `Estación seleccionada` card, right beneath the main result**, calculated directly from the screen-rounded totals (integer cents / hundredths of a liter):  
+    - **By liters:** `Pagas $X.XX menos` (green) / `Pagas $X.XX más` (red) / `Pagas lo mismo` (neutral).  
+    - **By pesos:** `Te dan X.XX L más` (green) / `Te dan X.XX L menos` (red) / `Te dan lo mismo` (neutral).  
+  - Display the selected station's distance inside its card (highlighting **`Fuera del radio de {radio} km`** when outside the active radius). The bottom card shows only **`La más barata a menos de {radio} km`** (or municipality fallback), station name, price/L, and total — no difference text — and tapping either card pans/focuses the map and `PriceSpectrum` indicator without overwriting selection.  
+- **Gray Default Placeholder & Hard Input Cap (`useGasolinaState.ts`, `FuelCalculator.tsx`):** Default fill-up (`40` L / `$500` MXN) renders as a muted gray placeholder (`monto: 0`) so users can type a custom value immediately without backspacing first, while enforcing a hard input & state lock (`MAX_CALC_LITROS = 1000` L, `MAX_CALC_PESOS = 25000` MXN, blocking `-`, `+`, `e`/`E`) so unrealistic values cannot be typed.  
+- **`PriceSpectrum` & `ComparisonPanel` Declutter:** Keep strictly `Mínimo`, `Promedio`, `Máximo` (omitting redundant station count, `·` dots, and `"Brecha en tu municipio"`), showing the live selection row only when an active station is focused. Separate all metadata items in `ComparisonPanel` with clean spacing instead of `·` dots.
 
 #### F. Visual Identity, Inverted Active-Pin Focus & Colorblindness (CVD) Accessibility
 

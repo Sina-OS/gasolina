@@ -34,7 +34,6 @@ export function PriceSpectrum({
   const promLeft = posPct(prom, min, max);
   const selLeft =
     precioSeleccionado != null ? posPct(precioSeleccionado, min, max) : null;
-  const spread = Math.max(0, max - min);
 
   return (
     <div
@@ -103,8 +102,8 @@ export function PriceSpectrum({
         )}
       </div>
 
-      <div className="mt-2 flex items-center text-[11px] text-ink-500">
-        {precioSeleccionado != null && categoriaSeleccionada ? (
+      {precioSeleccionado != null && categoriaSeleccionada && (
+        <div className="mt-2 flex items-center text-[11px] text-ink-500">
           <span className="truncate">
             {t.specSelection}{" "}
             <strong className={`tabular ${CLASE_PRECIO[categoriaSeleccionada]}`}>
@@ -112,10 +111,8 @@ export function PriceSpectrum({
             </strong>{" "}
             ({etiquetaCategoria(categoriaSeleccionada, lang)})
           </span>
-        ) : (
-          <span>{t.specSpread(formatearPesos(spread))}</span>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

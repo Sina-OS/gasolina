@@ -20,14 +20,18 @@ interface Props {
   /** Protagonist (Top): Focused station — defaults to cheapest in radius until user taps a pin. */
   focoNombre: string;
   focoPrecio: number;
+  focoDistanciaKm: number | null;
+  radioKm: number;
+  esMismaEstacion: boolean;
   tieneSeleccionManual: boolean;
   vistaActivaMapa?: "seleccionada" | "barata";
   onEnfocarSeleccionada?: () => void;
 
-  /** Secondary Reference (Bottom): Cheapest station in active radius (or municipality fallback). */
+  /** Secondary Benchmark (Bottom): Cheapest station in active radius (or municipality fallback). */
   barataNombre: string;
   barataPrecio: number;
   etiquetaBarata: string;
+  etiquetaEsBarata: string;
   onEnfocarBarata?: () => void;
 
   /** Optional mobile sheet close callback rendered inline in the header without overlapping content. */
@@ -41,12 +45,16 @@ export function FuelCalculator({
   onMonto,
   focoNombre,
   focoPrecio,
+  focoDistanciaKm,
+  radioKm,
+  esMismaEstacion,
   tieneSeleccionManual,
   vistaActivaMapa = "seleccionada",
   onEnfocarSeleccionada,
   barataNombre,
   barataPrecio,
   etiquetaBarata,
+  etiquetaEsBarata,
   onEnfocarBarata,
   onClose,
 }: Props) {
@@ -56,41 +64,66 @@ export function FuelCalculator({
   const m = monto > 0 ? Math.min(monto, maxMonto) : defaultMonto;
   const presets = tipo === "litros" ? PRESETS_LITROS : PRESETS_PESOS;
 
-  const litrosFoco = tipo === "litros" ? m : m / focoPrecio;
-  const costoFoco = tipo === "litros" ? m * focoPrecio : m;
+  // Screen-rounded integer cents / hundredths of a liter so deltas match displayed totals exactly
+  const centavosFoco = Math.round((tipo === "litros" ? m * focoPrecio : m) * 100);
+  const centavosBarata = Math.round((tipo === "litros" ? m * barataPrecio : m) * 100);
+  const centesimasLitrosFoco = Math.round(
+    (tipo === "litros" ? m : m / focoPrecio) * 100,
+  );
+  const centesimasLitrosBarata = Math.round(
+    (tipo === "litros" ? m : m / barataPrecio) * 100,
+  );
+
   const valorProtagonista =
-    tipo === "litros" ? formatearPesos(costoFoco) : `${litrosFoco.toFixed(2)} L`;
-
-  const litrosBarata = tipo === "litros" ? m : m / barataPrecio;
-  const costoBarata = tipo === "litros" ? m * barataPrecio : m;
+    tipo === "litros"
+      ? formatearPesos(centavosFoco / 100)
+      : `${(centesimasLitrosFoco / 100).toFixed(2)} L`;
   const valorBarata =
-    tipo === "litros" ? formatearPesos(costoBarata) : `${litrosBarata.toFixed(2)} L`;
-
-  const esMismaPrecio = Math.abs(focoPrecio - barataPrecio) < 0.005;
-  const focoEsMasCara = focoPrecio > barataPrecio + 0.005;
+    tipo === "litros"
+      ? formatearPesos(centavosBarata / 100)
+      : `${(centesimasLitrosBarata / 100).toFixed(2)} L`;
 
   let textoDiferencia = "";
-  let textoMensual: string | null = null;
+  let tonoDiferencia: "verde" | "rojo" | "neutro" = "neutro";
 
-  if (esMismaPrecio) {
-    textoDiferencia = t.calcBestAlready;
-  } else if (tipo === "litros") {
-    const diffMxn = Math.abs(costoFoco - costoBarata);
-    const pct = ((diffMxn / costoFoco) * 100).toFixed(1);
-    if (focoEsMasCara) {
-      textoDiferencia = t.calcSaveMxn(formatearPesos(diffMxn), pct);
-      textoMensual = t.calcMonthly(formatearPesos(diffMxn * 4));
+  if (!esMismaEstacion) {
+    if (tipo === "litros") {
+      const diffCentavos = centavosFoco - centavosBarata;
+      if (diffCentavos < 0) {
+        textoDiferencia = t.calcPayLess(formatearPesos(Math.abs(diffCentavos) / 100));
+        tonoDiferencia = "verde";
+      } else if (diffCentavos > 0) {
+        textoDiferencia = t.calcPayMore(formatearPesos(diffCentavos / 100));
+        tonoDiferencia = "rojo";
+      } else {
+        textoDiferencia = t.calcPaySame;
+        tonoDiferencia = "neutro";
+      }
     } else {
-      textoDiferencia = t.calcLessThanRef(formatearPesos(diffMxn));
-    }
-  } else {
-    const diffLitros = Math.abs(litrosBarata - litrosFoco);
-    if (focoEsMasCara) {
-      textoDiferencia = t.calcMoreLitersBest(diffLitros.toFixed(2));
-    } else {
-      textoDiferencia = t.calcMoreLitersRef(diffLitros.toFixed(2));
+      const diffCentesimas = centesimasLitrosFoco - centesimasLitrosBarata;
+      if (diffCentesimas > 0) {
+        textoDiferencia = t.calcGetMoreLiters((diffCentesimas / 100).toFixed(2));
+        tonoDiferencia = "verde";
+      } else if (diffCentesimas < 0) {
+        textoDiferencia = t.calcGetLessLiters(
+          (Math.abs(diffCentesimas) / 100).toFixed(2),
+        );
+        tonoDiferencia = "rojo";
+      } else {
+        textoDiferencia = t.calcGetSameLiters;
+        tonoDiferencia = "neutro";
+      }
     }
   }
+
+  const focoFueraDeRadio = focoDistanciaKm != null && focoDistanciaKm > radioKm;
+
+  const claseDiferencia =
+    tonoDiferencia === "verde"
+      ? "bg-price-best/12 text-price-best"
+      : tonoDiferencia === "rojo"
+        ? "bg-price-high/12 text-price-high"
+        : "bg-sand-200/70 text-ink-700";
 
   const tab = (activo: boolean) =>
     [
@@ -204,59 +237,90 @@ export function FuelCalculator({
         </div>
       </label>
 
-      {/* PROTAGONIST (TOP): Selected Station Tank Cost — clickable to pan map back without losing context */}
+      {/* PROTAGONIST (TOP): Selected Station (or Single Cheapest Card when selected IS the cheapest) */}
       <button
         type="button"
         onClick={onEnfocarSeleccionada}
         className={[
           "mt-3.5 block w-full cursor-pointer rounded-2xl border bg-sand-50 p-3.5 text-left transition-colors",
-          tieneSeleccionManual && vistaActivaMapa === "seleccionada"
-            ? "border-brand-600/60 ring-2 ring-brand-600/15"
-            : "border-sand-200 hover:border-brand-600/45",
+          esMismaEstacion
+            ? tieneSeleccionManual
+              ? "border-price-best/60 ring-2 ring-price-best/15"
+              : "border-price-best/40 hover:border-price-best/70"
+            : tieneSeleccionManual && vistaActivaMapa === "seleccionada"
+              ? "border-brand-600/60 ring-2 ring-brand-600/15"
+              : "border-sand-200 hover:border-brand-600/45",
         ].join(" ")}
       >
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-bold uppercase tracking-wide text-brand-700 dark:text-brand-300">
-            {tieneSeleccionManual ? t.selectedStation : etiquetaBarata}
+          <span
+            className={[
+              "text-[11px] font-bold uppercase tracking-wide",
+              esMismaEstacion
+                ? "text-price-best"
+                : "text-brand-700 dark:text-brand-300",
+            ].join(" ")}
+          >
+            {esMismaEstacion ? etiquetaEsBarata : t.selectedStation}
           </span>
-          <span className="tabular text-xs font-semibold text-ink-700">
+          <span className="tabular shrink-0 text-xs font-semibold text-ink-700">
             {formatearPesos(focoPrecio)}/L
           </span>
         </div>
+
         <p className="tabular mt-1 text-3xl font-bold tracking-tight text-ink-900">
           {valorProtagonista}
         </p>
-        <p className="mt-0.5 truncate text-xs font-medium text-ink-700">{focoNombre}</p>
+
+        {!esMismaEstacion && textoDiferencia && (
+          <p
+            className={`tabular mt-2 inline-block rounded-lg px-2.5 py-1 text-xs font-semibold ${claseDiferencia}`}
+          >
+            {textoDiferencia}
+          </p>
+        )}
+
+        <p className="mt-1.5 truncate text-xs font-medium text-ink-700">{focoNombre}</p>
+
+        {focoDistanciaKm != null && (
+          <div className="tabular mt-1 flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="font-medium text-ink-500">
+              {t.distAway(focoDistanciaKm.toFixed(1))}
+            </span>
+            {focoFueraDeRadio && (
+              <span className="rounded-md bg-price-mid/15 px-1.5 py-0.5 text-[11px] font-semibold text-price-mid">
+                {t.outsideRadiusBadge(radioKm)}
+              </span>
+            )}
+          </div>
+        )}
       </button>
 
-      {/* SECONDARY REFERENCE (BOTTOM): Cheapest Station & Savings Opportunity — non-destructive map preview */}
-      <button
-        type="button"
-        onClick={onEnfocarBarata}
-        className={[
-          "mt-2.5 block w-full cursor-pointer rounded-xl border bg-surface p-3 text-left transition-colors",
-          tieneSeleccionManual && vistaActivaMapa === "barata"
-            ? "border-price-best ring-2 ring-price-best/20"
-            : "border-sand-200 hover:border-price-best/60 hover:bg-sand-50/60",
-        ].join(" ")}
-      >
-        <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-price-best">
-            {etiquetaBarata}
-          </span>
-          <span className="tabular text-sm font-bold text-ink-900">{valorBarata}</span>
-        </div>
-        <p className="mt-0.5 truncate text-xs text-ink-500">
-          {barataNombre} ({formatearPesos(barataPrecio)}/L)
-        </p>
-
-        <p className="tabular mt-2 rounded-lg bg-price-best/10 px-2.5 py-1.5 text-xs font-semibold text-price-best">
-          {textoDiferencia}
-          {textoMensual && (
-            <span className="mt-0.5 block font-normal opacity-90">{textoMensual}</span>
-          )}
-        </p>
-      </button>
+      {/* SECONDARY BENCHMARK (BOTTOM): Only shown when a different station is selected */}
+      {!esMismaEstacion && (
+        <button
+          type="button"
+          onClick={onEnfocarBarata}
+          className={[
+            "mt-2.5 block w-full cursor-pointer rounded-xl border bg-surface p-3 text-left transition-colors",
+            tieneSeleccionManual && vistaActivaMapa === "barata"
+              ? "border-price-best ring-2 ring-price-best/20"
+              : "border-sand-200 hover:border-price-best/60 hover:bg-sand-50/60",
+          ].join(" ")}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wide text-price-best">
+              {etiquetaBarata}
+            </span>
+            <span className="tabular shrink-0 text-sm font-bold text-ink-900">
+              {valorBarata}
+            </span>
+          </div>
+          <p className="mt-0.5 truncate text-xs text-ink-500">
+            {barataNombre} ({formatearPesos(barataPrecio)}/L)
+          </p>
+        </button>
+      )}
     </div>
   );
 }

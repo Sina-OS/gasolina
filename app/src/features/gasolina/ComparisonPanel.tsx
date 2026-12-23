@@ -150,10 +150,12 @@ export function ComparisonPanel({
             <h3 className="tabular truncate text-sm font-semibold text-ink-900">
               {t.comparisonTitle(totalCount)}
             </h3>
-            <p className="text-[11px] text-ink-500">
-              {calcTipo === "litros" ? `${montoEfectivo} L` : `$${montoEfectivo} MXN`} ·{" "}
-              {nombreFuel}
-            </p>
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-ink-500">
+              <span className="tabular">
+                {calcTipo === "litros" ? `${montoEfectivo} L` : `$${montoEfectivo} MXN`}
+              </span>
+              <span>{nombreFuel}</span>
+            </div>
           </div>
         </div>
 
@@ -224,12 +226,15 @@ export function ComparisonPanel({
               <p className="mt-1 truncate text-sm font-semibold text-ink-900">
                 {ganadoraNombre}
               </p>
-              <p className="tabular truncate text-xs text-ink-500">
-                {formatearPesos(ganadora.precio)}/L
-                {ganadora.distKm != null
-                  ? ` · ${ganadora.distKm.toFixed(1)} km${ganadoraFuera ? ` ${t.outsideShort}` : ""}`
-                  : ""}
-              </p>
+              <div className="tabular mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-ink-500">
+                <span>{formatearPesos(ganadora.precio)}/L</span>
+                {ganadora.distKm != null && (
+                  <span>
+                    {ganadora.distKm.toFixed(1)} km
+                    {ganadoraFuera ? ` ${t.outsideShort}` : ""}
+                  </span>
+                )}
+              </div>
             </div>
 
             <div className="flex shrink-0 items-start gap-1.5">
@@ -338,12 +343,15 @@ export function ComparisonPanel({
                         {nombreItem}
                       </p>
                     </div>
-                    <p className="tabular mt-0.5 truncate text-[11px] text-ink-500">
-                      {formatearPesos(item.precio)}/L
-                      {item.distKm != null
-                        ? ` · ${item.distKm.toFixed(1)} km${fuera ? ` ${t.outsideShort}` : ""}`
-                        : ""}
-                    </p>
+                    <div className="tabular mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-ink-500">
+                      <span>{formatearPesos(item.precio)}/L</span>
+                      {item.distKm != null && (
+                        <span>
+                          {item.distKm.toFixed(1)} km
+                          {fuera ? ` ${t.outsideShort}` : ""}
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <div className="flex shrink-0 items-center gap-1.5">
@@ -406,10 +414,14 @@ export function ComparisonPanel({
                     <p className="truncate text-xs font-semibold text-ink-700">
                       {nombreItem}
                     </p>
-                    <p className="mt-0.5 text-[11px] font-medium text-ink-500">
-                      {t.doesNotSell(nombreFuel)}
-                      {item.distKm != null ? ` · ${item.distKm.toFixed(1)} km` : ""}
-                    </p>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] font-medium text-ink-500">
+                      <span>{t.doesNotSell(nombreFuel)}</span>
+                      {item.distKm != null && (
+                        <span className="tabular font-normal">
+                          {item.distKm.toFixed(1)} km
+                        </span>
+                      )}
+                    </div>
                   </div>
                   <button
                     type="button"
