@@ -23,7 +23,7 @@ interface Props {
 
 /**
  * Zero-scroll on-map floating controls (v1.4 Ergonomics Contract):
- * - Top-Left: Signature Emerald-Jade + Gold `★ Más barata` pill + Mobile live tank pill (`Tanque 40 L · $915`)
+ * - Top-Left: Vivid Botanical Green `Más barata` pill + Mobile live tank pill (`Tanque 40 L · $915`)
  * - Top-Right Corner Cluster: Compact vertical FABs for 1-tap `Ubicación` (auto-infers municipality),
  *   Search Radius (`2/5 km`), and Reference Pin
  */
@@ -54,7 +54,7 @@ export function MapToolbar({
           <button
             type="button"
             onClick={onEnfocarMasBarata}
-            className="inline-flex items-center gap-1.5 rounded-full border border-amber-200/80 bg-[#0b8066] px-3 py-1.5 text-xs font-bold text-[#fbf8f2] shadow-md transition-transform hover:bg-[#096b55] active:scale-95 dark:bg-[#0d9476] dark:hover:bg-[#0b7d63]"
+            className="inline-flex items-center gap-1.5 rounded-full border border-sand-100/75 bg-[#1e7a4d] px-3 py-1.5 text-xs font-bold text-[#fbf8f2] shadow-md transition-transform hover:bg-[#186840] active:scale-95 dark:bg-[#1f8253] dark:hover:bg-[#196b44]"
           >
             <span>{t.cheapestBtn}</span>
           </button>

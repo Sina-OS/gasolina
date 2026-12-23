@@ -4,7 +4,6 @@ import "leaflet/dist/leaflet.css";
 
 import type { Categoria } from "@/lib/precios";
 import { formatearNombreEstacion, formatearPesos } from "@/lib/format";
-import { distKm } from "@/lib/geo";
 import { etiquetaCategoria, useI18n } from "@/lib/i18n";
 import { useTheme } from "@/components/theme/ThemeProvider";
 import type { PreviewMapa, PuntoUsuario } from "@/features/gasolina/useGasolinaState";
@@ -27,7 +26,6 @@ interface Props {
   seleccionadoNumero: string | null;
   previewMapa: PreviewMapa | null;
   rankComparadaPorNumero: Record<string, number>;
-  comparandoEncadenado?: boolean;
   etiquetasColapsadas: boolean;
   radioKm: number;
   punto: PuntoUsuario | null;
@@ -47,18 +45,19 @@ const ZOOM_SOFT_RESET = 11.25;
 /** Rectangular AABB screen-space collision box matching ~62×24 px price capsules (+ breathing margin). */
 const PILL_COLLIDE_X = 62;
 const PILL_COLLIDE_Y = 25;
-/** Below zoom 15.25 (when physical spread > 45 m), clicking a cluster smoothly zooms in before spiderfying. */
-const SPIDERFY_ZOOM_THRESHOLD = 15.25;
-const SPIDERFY_SPREAD_M = 45;
+/** Colliding capsules group into `+N` pills only below zoom 16; at >= 16 all capsules render individually. */
+const CLUSTER_MAX_ZOOM = 16;
+/** Maximum auto-zoom on cluster click: clear street/block separation without millimetric building zoom. */
+const CLUSTER_FLY_MAX_ZOOM = 16.25;
 
 const HEX_CATEGORIA: Record<"light" | "dark", Record<Categoria, string>> = {
   light: {
-    Barato: "#2b6a58",
+    Barato: "#3b6b5b",
     Promedio: "#a16f17",
     Caro: "#9e3322",
   },
   dark: {
-    Barato: "#3a7d69",
+    Barato: "#366b5a",
     Promedio: "#b07c1e",
     Caro: "#b54230",
   },
@@ -76,24 +75,18 @@ interface InvertedStyle {
 /**
  * WCAG 2.1 AA (>= 4.5:1) verified foreground/border tokens on Warm Beige (`#fbf8f2` / `#f4eee2`):
  * - Compared: #7a2492 (7.94:1 / 7.28:1)
- * - Best #1:  #086e57 (5.86:1 / 5.38:1)
- * - Barato:   #245e4e (7.11:1 / 6.52:1)
+ * - Best #1:  #186840 (6.41:1 / 5.88:1)
+ * - Barato:   #2d594a (7.51:1 / 6.89:1)
  * - Promedio: #85580e (5.83:1 / 5.35:1)
  * - Caro:     #9e3322 (6.71:1 / 6.16:1)
  */
 const INVERTED_BY_CAT: Record<Categoria, InvertedStyle> = {
-  Barato: { fg: "#245e4e", halo: "rgba(43, 106, 88, 0.28)" },
+  Barato: { fg: "#2d594a", halo: "rgba(59, 107, 91, 0.28)" },
   Promedio: { fg: "#85580e", halo: "rgba(161, 111, 23, 0.28)" },
   Caro: { fg: "#9e3322", halo: "rgba(158, 51, 34, 0.28)" },
 };
-const INVERTED_BEST: InvertedStyle = { fg: "#086e57", halo: "rgba(11, 128, 102, 0.28)" };
+const INVERTED_BEST: InvertedStyle = { fg: "#186840", halo: "rgba(30, 122, 77, 0.28)" };
 const INVERTED_COMPARED: InvertedStyle = { fg: BRAND_SELECTED, halo: "rgba(122, 36, 146, 0.32)" };
-
-interface SpiderAnim {
-  fromDx: number;
-  fromDy: number;
-  delayMs: number;
-}
 
 function escapeHtml(raw: string): string {
   return raw
@@ -112,7 +105,6 @@ function iconoCapsula(
   prefijoHtml: string,
   esMejorPrecioNoComp: boolean,
   stackExtra: number,
-  spiderAnim: SpiderAnim | null,
 ): L.DivIcon {
   const texto = `$${precio.toFixed(2)}`;
   const stackHtml =
@@ -120,16 +112,12 @@ function iconoCapsula(
       ? `<span class="gas-pin-stack" aria-hidden="true">+${stackExtra}</span>`
       : "";
   const stackCls = stackExtra > 0 ? " gas-pin-capsule--stacked" : "";
-  const spiderCls = spiderAnim ? " gas-pin-capsule--spider-enter" : "";
-  const spiderVars = spiderAnim
-    ? `--spider-dx:${spiderAnim.fromDx.toFixed(1)}px;--spider-dy:${spiderAnim.fromDy.toFixed(1)}px;--spider-delay:${spiderAnim.delayMs}ms;`
-    : "";
 
   // Active/focused station: Warm Beige fill + semantic color (purple strictly for compared stations)
   if (activoInvertido) {
-    const inlineStyle = `${spiderVars}color:${invertedStyle.fg};border:2px solid ${invertedStyle.fg};box-shadow:0 0 0 4px ${invertedStyle.halo}, 0 6px 16px rgba(20,16,12,0.32);`;
+    const inlineStyle = `color:${invertedStyle.fg};border:2px solid ${invertedStyle.fg};box-shadow:0 0 0 4px ${invertedStyle.halo}, 0 6px 16px rgba(20,16,12,0.32);`;
     return L.divIcon({
-      html: `<div class="gas-pin-capsule gas-pin-capsule--selected-inverted${stackCls}${spiderCls}" style="${inlineStyle}">${prefijoHtml}${texto}${stackHtml}</div>`,
+      html: `<div class="gas-pin-capsule gas-pin-capsule--selected-inverted${stackCls}" style="${inlineStyle}">${prefijoHtml}${texto}${stackHtml}</div>`,
       className: "gas-div-icon",
       iconSize: [0, 0],
       iconAnchor: [0, 0],
@@ -138,7 +126,7 @@ function iconoCapsula(
 
   if (esMejorPrecioNoComp) {
     return L.divIcon({
-      html: `<div class="gas-pin-capsule gas-pin-capsule--best${stackCls}${spiderCls}" style="${spiderVars}">${prefijoHtml}${texto}${stackHtml}</div>`,
+      html: `<div class="gas-pin-capsule gas-pin-capsule--best${stackCls}">${prefijoHtml}${texto}${stackHtml}</div>`,
       className: "gas-div-icon",
       iconSize: [0, 0],
       iconAnchor: [0, 0],
@@ -149,11 +137,11 @@ function iconoCapsula(
     ? `box-shadow:0 0 0 3px ${bgHex}40, 0 4px 12px rgba(20,16,12,0.34);`
     : "";
   const cls = esComparada
-    ? `gas-pin-capsule gas-pin-capsule--active${stackCls}${spiderCls}`
-    : `gas-pin-capsule${stackCls}${spiderCls}`;
+    ? `gas-pin-capsule gas-pin-capsule--active${stackCls}`
+    : `gas-pin-capsule${stackCls}`;
 
   return L.divIcon({
-    html: `<div class="${cls}" style="${spiderVars}background:${bgHex};color:${WARM_BEIGE_LIGHT};${ring}">${prefijoHtml}${texto}${stackHtml}</div>`,
+    html: `<div class="${cls}" style="background:${bgHex};color:${WARM_BEIGE_LIGHT};${ring}">${prefijoHtml}${texto}${stackHtml}</div>`,
     className: "gas-div-icon",
     iconSize: [0, 0],
     iconAnchor: [0, 0],
@@ -313,54 +301,64 @@ function detectarColisionesCapsulas(
   return { clusters, clusterPorNumero };
 }
 
-/** Max pairwise physical spread (meters) among stations in a cluster. */
-function dispersionMaximaMetros(members: MarcadorEstacion[]): number {
-  let maxM = 0;
-  for (let i = 0; i < members.length; i++) {
-    for (let j = i + 1; j < members.length; j++) {
-      const m = distKm(members[i].lat, members[i].lng, members[j].lat, members[j].lng) * 1000;
-      if (m > maxM) maxM = m;
+/**
+ * Lineless micro-decollision at street zoom (`>= CLUSTER_MAX_ZOOM`):
+ * gently nudges co-located opposite-corner capsules by a few pixels along the shortest
+ * clearing axis so prices remain 100% readable without connector lines or millimetric zoom.
+ */
+function despejarSolapeCapsulas(
+  map: L.Map,
+  candidatas: MarcadorEstacion[],
+): Map<string, L.LatLng> {
+  const ordenadas = [...candidatas].sort((a, b) => a.numero.localeCompare(b.numero));
+  const pts = ordenadas.map((e) => {
+    const p = map.latLngToLayerPoint([e.lat, e.lng]);
+    return { numero: e.numero, x: p.x, y: p.y, moved: false };
+  });
+
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < pts.length; i++) {
+      for (let j = i + 1; j < pts.length; j++) {
+        const dx = pts[j].x - pts[i].x;
+        const dy = pts[j].y - pts[i].y;
+        const absX = Math.abs(dx);
+        const absY = Math.abs(dy);
+        if (absX < PILL_COLLIDE_X && absY < PILL_COLLIDE_Y) {
+          const needX = PILL_COLLIDE_X + 4 - absX;
+          const needY = PILL_COLLIDE_Y + 4 - absY;
+          if (needY <= needX) {
+            const dir = dy === 0 ? (dx >= 0 ? 1 : -1) : Math.sign(dy);
+            const push = needY / 2;
+            pts[i].y -= dir * push;
+            pts[j].y += dir * push;
+          } else {
+            const dir = dx === 0 ? 1 : Math.sign(dx);
+            const push = needX / 2;
+            pts[i].x -= dir * push;
+            pts[j].x += dir * push;
+          }
+          pts[i].moved = true;
+          pts[j].moved = true;
+        }
+      }
     }
   }
-  return maxM;
+
+  const out = new Map<string, L.LatLng>();
+  for (const p of pts) {
+    if (p.moved) {
+      out.set(p.numero, map.layerPointToLatLng(L.point(p.x, p.y)));
+    }
+  }
+  return out;
 }
 
 /**
- * Collision-free pill offsets (~62×24 px capsules) with >= 20 px open breathing space.
- */
-function offsetSpiderfy(idx: number, total: number): [number, number] {
-  if (total === 2) {
-    return idx === 0 ? [-28, -22] : [28, 22];
-  }
-  if (total === 3) {
-    const pts: [number, number][] = [
-      [0, -34],
-      [-44, 24],
-      [44, 24],
-    ];
-    return pts[idx];
-  }
-  if (total === 4) {
-    const pts: [number, number][] = [
-      [0, -38],
-      [48, -6],
-      [0, 38],
-      [-48, 6],
-    ];
-    return pts[idx];
-  }
-  const rx = 50 + (total - 4) * 6;
-  const ry = 38 + (total - 4) * 5;
-  const angle = -Math.PI / 2 + (2 * Math.PI * idx) / total;
-  return [Math.cos(angle) * rx, Math.sin(angle) * ry];
-}
-
-/**
- * Native Preact + Leaflet cartographic canvas (v1.4.1):
+ * Native Preact + Leaflet cartographic canvas:
  * - Fractional zoom (`zoomSnap: 0.25`) + tight proportional radius `fitBounds`
- * - Rectangular AABB price-pill clustering hiding occluded child capsules cleanly
- * - Hybrid click: smooth `flyToBounds` at city zoom (< 15.25 & spread > 45 m) vs
- *   260ms CSS spring spiderfy bloom at street zoom / co-located stations
+ * - Rectangular AABB price-pill clustering below zoom 16 hiding occluded child capsules cleanly
+ * - Zoom-only cluster expansion: always smoothly flies to a comfortable street-context zoom
+ *   (capped at 16.25 — never millimetric zoom, zero spiderfy connector lines)
  * - Warm Beige semantic inversion for non-compared selected pins; Purple strictly for compared pins
  */
 export default function StationMap({
@@ -369,7 +367,6 @@ export default function StationMap({
   seleccionadoNumero,
   previewMapa,
   rankComparadaPorNumero,
-  comparandoEncadenado = false,
   etiquetasColapsadas,
   radioKm,
   punto,
@@ -382,19 +379,14 @@ export default function StationMap({
   const contenedorRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const tileRef = useRef<L.TileLayer | null>(null);
-  const spiderLayerRef = useRef<L.LayerGroup | null>(null);
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
   const pinLayerRef = useRef<L.LayerGroup | null>(null);
   const prevMunicipioKeyRef = useRef<string>("");
   const lastFitTsRef = useRef<number>(0);
-  const prevZoomRef = useRef<number>(12);
-  const prevExpandedIdsRef = useRef<Set<string>>(new Set());
   const [zoomActual, setZoomActual] = useState(12);
-  const [spiderClusterId, setSpiderClusterId] = useState<string | null>(null);
 
   const callbacksRef = useRef({
     modoFijar,
-    comparandoEncadenado,
     bottomPadding,
     onSelect,
     onEmptyMapClick,
@@ -402,7 +394,6 @@ export default function StationMap({
   });
   callbacksRef.current = {
     modoFijar,
-    comparandoEncadenado,
     bottomPadding,
     onSelect,
     onEmptyMapClick,
@@ -433,7 +424,6 @@ export default function StationMap({
       maxZoom: 19,
     }).addTo(map);
 
-    const spiderLayer = L.layerGroup().addTo(map);
     const markersLayer = L.layerGroup().addTo(map);
     const pinLayer = L.layerGroup().addTo(map);
 
@@ -442,7 +432,6 @@ export default function StationMap({
       if (cb.modoFijar) {
         cb.onFijarPunto(ev.latlng.lat, ev.latlng.lng);
       } else {
-        setSpiderClusterId(null);
         markersLayer.eachLayer((l) => l.closeTooltip());
         cb.onEmptyMapClick();
       }
@@ -450,10 +439,6 @@ export default function StationMap({
 
     map.on("zoomend", () => {
       const z = map.getZoom();
-      if (z < prevZoomRef.current - 0.05) {
-        setSpiderClusterId(null);
-      }
-      prevZoomRef.current = z;
       setZoomActual(z);
       if (z < ZOOM_SOFT_RESET) {
         markersLayer.eachLayer((l) => l.closeTooltip());
@@ -467,7 +452,6 @@ export default function StationMap({
 
     mapRef.current = map;
     tileRef.current = tile;
-    spiderLayerRef.current = spiderLayer;
     markersLayerRef.current = markersLayer;
     pinLayerRef.current = pinLayer;
 
@@ -476,7 +460,6 @@ export default function StationMap({
       map.remove();
       mapRef.current = null;
       tileRef.current = null;
-      spiderLayerRef.current = null;
       markersLayerRef.current = null;
       pinLayerRef.current = null;
     };
@@ -503,15 +486,11 @@ export default function StationMap({
     if (!map || !municipioKey || estaciones.length === 0) return;
     if (prevMunicipioKeyRef.current === municipioKey) return;
     prevMunicipioKeyRef.current = municipioKey;
-    setSpiderClusterId(null);
-    prevExpandedIdsRef.current = new Set();
 
     if (punto) {
       if (punto.fitTs != null) lastFitTsRef.current = punto.fitTs;
       encuadrarRadio(map, punto.lat, punto.lng, radioKm, bottomPadding, false);
-      const z = map.getZoom();
-      prevZoomRef.current = z;
-      setZoomActual(z);
+      setZoomActual(map.getZoom());
       return;
     }
 
@@ -523,27 +502,22 @@ export default function StationMap({
       paddingBottomRight: [24, Math.max(28, bottomPadding)],
       maxZoom: 14.5,
     });
-    const z = map.getZoom();
-    prevZoomRef.current = z;
-    setZoomActual(z);
+    setZoomActual(map.getZoom());
   }, [municipioKey, estaciones, bottomPadding, punto, radioKm]);
 
-  // 5. Render station markers + AABB rectangular pill clustering & smooth spring spiderfy
+  // 5. Render station markers + AABB rectangular pill clustering (zoom < 16) & lineless micro-decollision (zoom >= 16)
   useEffect(() => {
     const map = mapRef.current;
     const layer = markersLayerRef.current;
-    const spiderLayer = spiderLayerRef.current;
-    if (!map || !layer || !spiderLayer) return;
+    if (!map || !layer) return;
     layer.clearLayers();
-    spiderLayer.clearLayers();
 
     const paleta = HEX_CATEGORIA[tema];
-    const bestHex = tema === "dark" ? "#0d9476" : "#0b8066";
+    const bestHex = tema === "dark" ? "#1f8253" : "#1e7a4d";
     const colapsarTodo = etiquetasColapsadas || zoomActual < ZOOM_SOFT_RESET;
     const mostrarTodasCapsulas =
       !colapsarTodo && (zoomActual >= 13.75 || estaciones.length <= 16);
     const focoActivoNumero = previewMapa?.numero ?? seleccionadoNumero;
-    const totalComparadas = Object.keys(rankComparadaPorNumero).length;
 
     const esCapsulaBase = (e: MarcadorEstacion): boolean => {
       if (colapsarTodo) return false;
@@ -556,94 +530,24 @@ export default function StationMap({
       return activo || comp || top || mostrarTodasCapsulas;
     };
 
-    // Run rectangular AABB collision ONLY on stations that render as price capsules
     const candidatasCapsula = colapsarTodo ? [] : estaciones.filter(esCapsulaBase);
-    const { clusterPorNumero } = colapsarTodo
-      ? { clusterPorNumero: new Map<string, CollisionCluster>() }
-      : detectarColisionesCapsulas(map, candidatasCapsula);
+    const agruparEnZoomActual = !colapsarTodo && zoomActual < CLUSTER_MAX_ZOOM;
 
-    // Determine which colliding clusters should be fanned out
-    const expandedIds = new Set<string>();
-    if (!colapsarTodo) {
-      if (spiderClusterId) {
-        const c = clusterPorNumero.get(spiderClusterId);
-        if (c && c.members.length >= 2) expandedIds.add(c.id);
-      }
-      if (focoActivoNumero) {
-        const c = clusterPorNumero.get(focoActivoNumero);
-        if (c && c.members.length >= 2) expandedIds.add(c.id);
-      }
-      if (totalComparadas >= 2) {
-        for (const num of Object.keys(rankComparadaPorNumero)) {
-          const c = clusterPorNumero.get(num);
-          if (c && c.members.length >= 2) expandedIds.add(c.id);
-        }
-      }
-    }
+    // Below zoom 16, collapse colliding pills into clean `+N` clusters (keeping active/compared pins exempt)
+    const candidatasCluster = agruparEnZoomActual
+      ? candidatasCapsula.filter(
+          (e) => e.numero !== focoActivoNumero && rankComparadaPorNumero[e.numero] == null,
+        )
+      : [];
+    const { clusterPorNumero } = agruparEnZoomActual
+      ? detectarColisionesCapsulas(map, candidatasCluster)
+      : { clusterPorNumero: new Map<string, CollisionCluster>() };
 
-    // Precompute spiderfied positions + spring bloom offsets + 1px connector legs
-    const posSpiderPorNumero = new Map<string, L.LatLng>();
-    const animSpiderPorNumero = new Map<string, SpiderAnim>();
-    const legColor = tema === "dark" ? "#9c9384" : "#6b635a";
-
-    for (const cid of expandedIds) {
-      const expanded = clusterPorNumero.get(cid);
-      if (!expanded || expanded.members.length < 2) continue;
-
-      const freshlyExpanded = !prevExpandedIdsRef.current.has(cid);
-      const hubPt = expanded.anchor;
-      const hubLatLng = map.layerPointToLatLng(hubPt);
-
-      // Soft central hub ring anchoring the fanned-out pins
-      L.circleMarker([hubLatLng.lat, hubLatLng.lng], {
-        radius: 3.5,
-        color: legColor,
-        weight: 1.5,
-        fillColor: WARM_BEIGE_LIGHT,
-        fillOpacity: 0.95,
-        interactive: false,
-      }).addTo(spiderLayer);
-
-      expanded.members.forEach((m, idx) => {
-        const [dx, dy] = offsetSpiderfy(idx, expanded.members.length);
-        const spiderLatLng = map.layerPointToLatLng(L.point(hubPt.x + dx, hubPt.y + dy));
-        posSpiderPorNumero.set(m.numero, spiderLatLng);
-
-        if (freshlyExpanded) {
-          animSpiderPorNumero.set(m.numero, {
-            fromDx: -dx,
-            fromDy: -dy,
-            delayMs: idx * 25,
-          });
-        }
-
-        L.polyline(
-          [
-            [m.lat, m.lng],
-            [spiderLatLng.lat, spiderLatLng.lng],
-          ],
-          {
-            color: legColor,
-            weight: 1.2,
-            opacity: 0.8,
-            dashArray: "2 3",
-            interactive: false,
-            className: freshlyExpanded ? "gas-spider-leg" : undefined,
-          },
-        ).addTo(spiderLayer);
-
-        L.circleMarker([m.lat, m.lng], {
-          radius: 2.2,
-          color: legColor,
-          weight: 1,
-          fillColor: WARM_BEIGE_LIGHT,
-          fillOpacity: 0.95,
-          interactive: false,
-        }).addTo(spiderLayer);
-      });
-    }
-
-    prevExpandedIdsRef.current = expandedIds;
+    // At zoom >= 16, render all pills individually with lineless micro-decollision for opposite-corner overlaps
+    const posDespejadaPorNumero =
+      !colapsarTodo && !agruparEnZoomActual
+        ? despejarSolapeCapsulas(map, candidatasCapsula)
+        : new Map<string, L.LatLng>();
 
     for (const e of estaciones) {
       const activoInvertido = focoActivoNumero === e.numero;
@@ -653,17 +557,16 @@ export default function StationMap({
       const fueraDeRadio = punto != null && e.dentroRadio === false && !destacado;
 
       const cluster = clusterPorNumero.get(e.numero);
-      const enColision = !colapsarTodo && cluster != null && cluster.members.length >= 2;
-      const estaSpiderfied = enColision && expandedIds.has(cluster.id);
+      const enColision = agruparEnZoomActual && cluster != null && cluster.members.length >= 2;
 
       // Hide occluded child pills while a cluster is collapsed (only 1 crisp aggregate pill renders)
-      if (enColision && !estaSpiderfied && cluster.id !== e.numero) {
+      if (enColision && cluster.id !== e.numero) {
         continue;
       }
 
-      const esClusterColapsado = enColision && !estaSpiderfied && cluster.id === e.numero;
+      const esClusterColapsado = enColision && cluster.id === e.numero;
       const stackExtra = esClusterColapsado ? cluster.members.length - 1 : 0;
-      const usarCapsula = estaSpiderfied || esCapsulaBase(e);
+      const usarCapsula = esCapsulaBase(e);
 
       const bgColor = esComp
         ? BRAND_SELECTED
@@ -691,7 +594,6 @@ export default function StationMap({
             prefijoHtml,
             !!e.esMasBarataRef && !esComp,
             stackExtra,
-            estaSpiderfied ? (animSpiderPorNumero.get(e.numero) ?? null) : null,
           )
         : iconoPunto(bgColor, activoInvertido, invertedStyle, esComp, tema);
 
@@ -702,27 +604,25 @@ export default function StationMap({
 
       const baseZ = activoInvertido
         ? 1000
-        : estaSpiderfied
-          ? 960
-          : esComp
-            ? 920
-            : e.esMasBarataRef
-              ? 700
-              : esTopDestacada
-                ? 400
-                : 0;
+        : esComp
+          ? 920
+          : e.esMasBarataRef
+            ? 700
+            : esTopDestacada
+              ? 400
+              : 0;
       const zOffset = esClusterColapsado ? baseZ + 90 : baseZ;
 
-      const spiderPos = posSpiderPorNumero.get(e.numero);
-      const markerPos: [number, number] = spiderPos
-        ? [spiderPos.lat, spiderPos.lng]
-        : esClusterColapsado
-          ? [cluster.cLat, cluster.cLng]
+      const nudgedPos = posDespejadaPorNumero.get(e.numero);
+      const markerPos: [number, number] = esClusterColapsado
+        ? [cluster.cLat, cluster.cLng]
+        : nudgedPos
+          ? [nudgedPos.lat, nudgedPos.lng]
           : [e.lat, e.lng];
 
       const marker = L.marker(markerPos, {
         icon,
-        opacity: fueraDeRadio && !estaSpiderfied && !esClusterColapsado ? 0.5 : 1,
+        opacity: fueraDeRadio && !esClusterColapsado ? 0.5 : 1,
         interactive: true,
         zIndexOffset: zOffset,
       });
@@ -747,21 +647,42 @@ export default function StationMap({
         const cb = callbacksRef.current;
 
         if (esClusterColapsado && cluster) {
-          const spreadM = dispersionMaximaMetros(cluster.members);
-          // Hybrid Google/Airbnb UX: smoothly zoom in if spread across streets; spring-spiderfy when close
-          if (map.getZoom() < SPIDERFY_ZOOM_THRESHOLD && spreadM > SPIDERFY_SPREAD_M) {
-            const clusterBounds = L.latLngBounds(
-              cluster.members.map((m) => [m.lat, m.lng] as [number, number]),
-            );
-            map.flyToBounds(clusterBounds, {
-              paddingTopLeft: [44, 78],
-              paddingBottomRight: [44, Math.max(48, cb.bottomPadding)],
-              maxZoom: 16,
-              duration: 0.38,
-            });
-          } else {
-            setSpiderClusterId(cluster.id);
+          const z0 = map.getZoom();
+          const pts = cluster.members.map((m) => map.latLngToLayerPoint([m.lat, m.lng]));
+          let minNorm = Infinity;
+          for (let i = 0; i < pts.length; i++) {
+            for (let j = i + 1; j < pts.length; j++) {
+              const norm = Math.max(
+                Math.abs(pts[i].x - pts[j].x) / PILL_COLLIDE_X,
+                Math.abs(pts[i].y - pts[j].y) / PILL_COLLIDE_Y,
+              );
+              if (norm < minNorm) minNorm = norm;
+            }
           }
+          const sepZoom = z0 + Math.log2(1.85 / Math.max(minNorm, 0.02));
+          const snappedSepZoom = Math.ceil(sepZoom * 4) / 4;
+          const clusterBounds = L.latLngBounds(
+            cluster.members.map((m) => [m.lat, m.lng] as [number, number]),
+          );
+          const fitZoom = map.getBoundsZoom(
+            clusterBounds,
+            false,
+            L.point(88, Math.max(100, cb.bottomPadding + 56)),
+          );
+          const minStep = Math.min(CLUSTER_FLY_MAX_ZOOM, z0 + 1.25);
+          const nextZoom = Math.min(
+            CLUSTER_FLY_MAX_ZOOM,
+            Math.max(minStep, Math.min(snappedSepZoom, fitZoom)),
+          );
+          let destino: L.LatLngExpression = [cluster.cLat, cluster.cLng];
+          if (cb.bottomPadding > 60) {
+            const targetPt = map.project([cluster.cLat, cluster.cLng], nextZoom);
+            destino = map.unproject(
+              L.point(targetPt.x, targetPt.y + cb.bottomPadding * 0.28),
+              nextZoom,
+            );
+          }
+          map.flyTo(destino, nextZoom, { animate: true, duration: 0.42 });
           return;
         }
 
@@ -779,12 +700,11 @@ export default function StationMap({
     punto,
     tema,
     zoomActual,
-    spiderClusterId,
     lang,
     t,
   ]);
 
-  // 6. Center on focused or non-destructively previewed station without excessive zoom
+  // 6. Center on focused or non-destructively previewed station without zooming back out
   useEffect(() => {
     const map = mapRef.current;
     const targetNum = previewMapa?.numero ?? seleccionadoNumero;
@@ -792,7 +712,8 @@ export default function StationMap({
     const target = estaciones.find((x) => x.numero === targetNum);
     if (!target) return;
 
-    const nextZoom = Math.min(Math.max(map.getZoom(), 13.5), 15.5);
+    const currentZ = map.getZoom();
+    const nextZoom = currentZ < 14 ? 14.5 : currentZ;
     centrarEstacion(map, target.lat, target.lng, nextZoom, bottomPadding);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [previewMapa, seleccionadoNumero]);
@@ -805,9 +726,7 @@ export default function StationMap({
     lastFitTsRef.current = punto.fitTs;
 
     encuadrarRadio(map, punto.lat, punto.lng, radioKm, bottomPadding, true);
-    const z = map.getZoom();
-    prevZoomRef.current = z;
-    setZoomActual(z);
+    setZoomActual(map.getZoom());
   }, [punto, radioKm, bottomPadding]);
 
   // 8. Render perimeter circle + draggable user reference pin

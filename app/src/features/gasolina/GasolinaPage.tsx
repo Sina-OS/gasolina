@@ -58,7 +58,6 @@ interface StationMapProps {
   seleccionadoNumero: string | null;
   previewMapa: PreviewMapa | null;
   rankComparadaPorNumero: Record<string, number>;
-  comparandoEncadenado?: boolean;
   etiquetasColapsadas: boolean;
   radioKm: number;
   punto: PuntoUsuario | null;
@@ -522,19 +521,12 @@ export default function GasolinaPage() {
             role="status"
             aria-live="polite"
             className={[
-              "glass inline-flex max-w-xs items-center gap-1.5 rounded-full border border-sand-300/80 px-3 py-1 text-[11px] font-medium text-ink-700 shadow-sm",
+              "glass-subtle inline-flex max-w-xs items-center rounded-full border border-sand-300/55 px-3.5 py-1 text-[11px] font-medium text-ink-900/90 shadow-xs",
               avisoGps.kind === "detected"
                 ? "gas-toast-subtle"
                 : "gas-toast-subtle--long",
             ].join(" ")}
           >
-            <span
-              className={[
-                "inline-block size-1.5 shrink-0 rounded-full",
-                avisoGps.kind === "detected" ? "bg-price-best" : "bg-price-mid",
-              ].join(" ")}
-              aria-hidden="true"
-            />
             <span className="truncate">{textoAvisoGps}</span>
           </p>
         </div>
@@ -691,7 +683,6 @@ export default function GasolinaPage() {
                       seleccionadoNumero={st.seleccionadoNumero}
                       previewMapa={st.previewMapa}
                       rankComparadaPorNumero={rankComparadaPorNumero}
-                      comparandoEncadenado={st.comparandoEncadenado}
                       etiquetasColapsadas={st.etiquetasColapsadas}
                       radioKm={st.radioKm}
                       punto={st.punto}
