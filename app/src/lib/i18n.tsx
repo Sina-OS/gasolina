@@ -122,6 +122,7 @@ export const STRINGS = {
     closeStationAria: "Cerrar tarjeta de estación",
     distAway: (km: string) => `A ${km} km`,
     outsideRadius: (radio: number) => `fuera del radio (${radio} km)`,
+    outsideRadiusBadge: (radio: number) => `Fuera del radio de ${radio} km`,
     compareStart: "Comparar",
     compareAdd: "+ A comparativa",
     compareRemove: "Quitar",
@@ -165,18 +166,16 @@ export const STRINGS = {
     litersSr: "Cantidad en litros",
     pesosSr: "Monto en pesos",
     selectedStation: "Estación seleccionada",
-    cheapestInRadius: (km: number) => `La más barata en ${km} km`,
+    cheapestInRadius: (km: number) => `La más barata a menos de ${km} km`,
+    isCheapestInRadius: (km: number) => `Es la más barata a menos de ${km} km`,
     cheapestInMunicipality: "La más barata del municipio",
-    calcBestAlready: "Estás viendo la opción más económica",
-    calcSaveMxn: (diff: string, pct: string) =>
-      `Ahorras ${diff} (${pct}%) cargando en la más barata`,
-    calcMonthly: (m: string) => `${m}/mes cargando 4 veces`,
-    calcLessThanRef: (diff: string) =>
-      `${diff} menos que la más barata en tu radio`,
-    calcMoreLitersBest: (l: string) =>
-      `Te rinde +${l} L más en la más barata`,
-    calcMoreLitersRef: (l: string) =>
-      `Te rinde +${l} L más que la más barata en tu radio`,
+    isCheapestInMunicipality: "Es la más barata del municipio",
+    calcPayLess: (diff: string) => `Pagas ${diff} menos`,
+    calcPayMore: (diff: string) => `Pagas ${diff} más`,
+    calcPaySame: "Pagas lo mismo",
+    calcGetMoreLiters: (l: string) => `Te dan ${l} L más`,
+    calcGetLessLiters: (l: string) => `Te dan ${l} L menos`,
+    calcGetSameLiters: "Te dan lo mismo",
 
     // Price spectrum
     municipalRange: (min: string, max: string, count: number) =>
@@ -186,7 +185,6 @@ export const STRINGS = {
     specMax: "Máximo",
     specAvgTitle: (v: string) => `Promedio: ${v}`,
     specSelection: "Selección:",
-    specSpread: (s: string) => `Brecha en tu municipio: ${s}/L`,
 
     // Location picker modal
     modalAria: "Seleccionar estado y municipio",
@@ -291,6 +289,7 @@ export const STRINGS = {
     closeStationAria: "Close station card",
     distAway: (km: string) => `${km} km away`,
     outsideRadius: (radio: number) => `outside radius (${radio} km)`,
+    outsideRadiusBadge: (radio: number) => `Outside ${radio} km radius`,
     compareStart: "Compare",
     compareAdd: "+ Add to compare",
     compareRemove: "Remove",
@@ -335,17 +334,15 @@ export const STRINGS = {
     pesosSr: "Budget in Mexican pesos",
     selectedStation: "Selected station",
     cheapestInRadius: (km: number) => `Cheapest within ${km} km`,
+    isCheapestInRadius: (km: number) => `It's the cheapest within ${km} km`,
     cheapestInMunicipality: "Cheapest in municipality",
-    calcBestAlready: "Viewing the lowest-price option",
-    calcSaveMxn: (diff: string, pct: string) =>
-      `Save ${diff} (${pct}%) at the cheapest station`,
-    calcMonthly: (m: string) => `${m}/mo filling up 4 times`,
-    calcLessThanRef: (diff: string) =>
-      `${diff} less than the cheapest in your radius`,
-    calcMoreLitersBest: (l: string) =>
-      `+${l} L more fuel at the cheapest station`,
-    calcMoreLitersRef: (l: string) =>
-      `+${l} L more than the cheapest in your radius`,
+    isCheapestInMunicipality: "It's the cheapest in municipality",
+    calcPayLess: (diff: string) => `You pay ${diff} less`,
+    calcPayMore: (diff: string) => `You pay ${diff} more`,
+    calcPaySame: "You pay the same",
+    calcGetMoreLiters: (l: string) => `You get ${l} L more`,
+    calcGetLessLiters: (l: string) => `You get ${l} L less`,
+    calcGetSameLiters: "You get the same",
 
     // Price spectrum
     municipalRange: (min: string, max: string, count: number) =>
@@ -355,7 +352,6 @@ export const STRINGS = {
     specMax: "Highest",
     specAvgTitle: (v: string) => `Average: ${v}`,
     specSelection: "Selected:",
-    specSpread: (s: string) => `Municipal spread: ${s}/L`,
 
     // Location picker modal
     modalAria: "Select state and municipality",

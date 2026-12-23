@@ -283,6 +283,7 @@ export default function GasolinaPage() {
         return {
           estacion: enRadio[0],
           etiqueta: t.cheapestInRadius(st.radioKm),
+          etiquetaEs: t.isCheapestInRadius(st.radioKm),
         };
       }
     }
@@ -290,6 +291,7 @@ export default function GasolinaPage() {
     return {
       estacion: ordenadas[0],
       etiqueta: t.cheapestInMunicipality,
+      etiquetaEs: t.isCheapestInMunicipality,
     };
   }, [estacionesConPrecio, st.fuel, st.punto, st.radioKm, t]);
 
@@ -419,15 +421,22 @@ export default function GasolinaPage() {
     if (!refMasBarata) return null;
     const barata = refMasBarata.estacion;
     const foco = seleccionada ?? barata;
+    const esMismaEstacion = foco.numero === barata.numero;
     const viendoBarataPreview =
       seleccionada != null &&
-      seleccionada.numero !== barata.numero &&
+      !esMismaEstacion &&
       st.previewMapa?.numero === barata.numero;
+    const focoDistanciaKm =
+      st.punto && foco.latitud != null && foco.longitud != null
+        ? distKm(st.punto.lat, st.punto.lng, foco.latitud, foco.longitud)
+        : null;
 
     return {
       focoNumero: foco.numero,
       focoNombre: formatearNombreEstacion(foco.nombre, foco.numero),
       focoPrecio: foco[st.fuel] as number,
+      focoDistanciaKm,
+      esMismaEstacion,
       tieneSeleccionManual: seleccionada != null,
       vistaActivaMapa: (viendoBarataPreview ? "barata" : "seleccionada") as
         | "seleccionada"
@@ -436,8 +445,9 @@ export default function GasolinaPage() {
       barataNombre: formatearNombreEstacion(barata.nombre, barata.numero),
       barataPrecio: barata[st.fuel] as number,
       etiquetaBarata: refMasBarata.etiqueta,
+      etiquetaEsBarata: refMasBarata.etiquetaEs,
     };
-  }, [refMasBarata, seleccionada, st.fuel, st.previewMapa]);
+  }, [refMasBarata, seleccionada, st.fuel, st.previewMapa, st.punto]);
 
   const etiquetaTanqueMovil = useMemo(() => {
     if (!calcData) return null;
@@ -940,12 +950,16 @@ export default function GasolinaPage() {
                           }
                           focoNombre={calcData.focoNombre}
                           focoPrecio={calcData.focoPrecio}
+                          focoDistanciaKm={calcData.focoDistanciaKm}
+                          radioKm={st.radioKm}
+                          esMismaEstacion={calcData.esMismaEstacion}
                           tieneSeleccionManual={calcData.tieneSeleccionManual}
                           vistaActivaMapa={calcData.vistaActivaMapa}
                           onEnfocarSeleccionada={previsualizarSeleccionadaCalc}
                           barataNombre={calcData.barataNombre}
                           barataPrecio={calcData.barataPrecio}
                           etiquetaBarata={calcData.etiquetaBarata}
+                          etiquetaEsBarata={calcData.etiquetaEsBarata}
                           onEnfocarBarata={previsualizarBarataCalc}
                           onClose={() => setSheetCalcMovil(false)}
                         />
@@ -1058,12 +1072,16 @@ export default function GasolinaPage() {
                       onMonto={(n) => dispatch({ type: "SET_CALC_MONTO", monto: n })}
                       focoNombre={calcData.focoNombre}
                       focoPrecio={calcData.focoPrecio}
+                      focoDistanciaKm={calcData.focoDistanciaKm}
+                      radioKm={st.radioKm}
+                      esMismaEstacion={calcData.esMismaEstacion}
                       tieneSeleccionManual={calcData.tieneSeleccionManual}
                       vistaActivaMapa={calcData.vistaActivaMapa}
                       onEnfocarSeleccionada={previsualizarSeleccionadaCalc}
                       barataNombre={calcData.barataNombre}
                       barataPrecio={calcData.barataPrecio}
                       etiquetaBarata={calcData.etiquetaBarata}
+                      etiquetaEsBarata={calcData.etiquetaEsBarata}
                       onEnfocarBarata={previsualizarBarataCalc}
                     />
                   )}
